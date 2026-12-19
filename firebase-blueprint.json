@@ -1,0 +1,1931 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated platform user profile, account status, and language preference.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "preferredLocale": { "type": "string", "enum": ["bn", "ar", "en"] },
+        "activeTenantId": { "type": "string", "maxLength": 128 },
+        "isPlatformAdmin": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "preferredLocale", "isPlatformAdmin", "status", "createdAt", "updatedAt"]
+    },
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Explicit platform super-admin grant record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global MadrasaOS SaaS settings and subscription tier configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "platformName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "allowSelfRegistration": { "type": "boolean" },
+        "defaultPlan": { "type": "string", "enum": ["free", "basic", "standard", "premium", "markaz"] },
+        "maintenanceMode": { "type": "boolean" },
+        "supportEmail": { "type": "string", "maxLength": 254 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "platformName", "allowSelfRegistration", "defaultPlan", "maintenanceMode", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Independent Qawmi Madrasa tenant organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "nameBn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "institutionType": { "type": "string", "enum": ["qawmi_kitab", "hifz_noorani", "mohila_madrasa", "darul_ifta", "maktab"] },
+        "motto": { "type": "string", "maxLength": 240 },
+        "boardAffiliation": { "type": "string", "maxLength": 160 },
+        "establishedYear": { "type": "integer" },
+        "email": { "type": "string", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "district": { "type": "string", "maxLength": 80 },
+        "upazila": { "type": "string", "maxLength": 80 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "subdomainHost": { "type": "string", "maxLength": 120 },
+        "customDomain": { "type": "string", "maxLength": 160 },
+        "adminContactName": { "type": "string", "maxLength": 120 },
+        "primaryColor": { "type": "string", "maxLength": 20 },
+        "planTier": { "type": "string", "enum": ["free", "basic", "standard", "premium", "markaz"] },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended"] },
+        "isPublic": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "nameEn", "nameBn", "nameAr", "planTier", "status", "isPublic", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "TenantMembership": {
+      "title": "TenantMembership",
+      "description": "Server-verified membership linking a user to a madrasa tenant with base category and custom role.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 256, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "roleKey": { "type": "string", "enum": ["muhtamim", "madrasa_admin", "nazim_e_talimat", "muhasib", "ustad", "katib", "student", "guardian"] },
+        "customRoleId": { "type": "string", "maxLength": 128 },
+        "customRoleName": { "type": "string", "maxLength": 80 },
+        "permissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "invited", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "userId", "userEmail", "roleKey", "status", "createdAt", "updatedAt"]
+    },
+    "Role": {
+      "title": "Role",
+      "description": "RBAC custom or system role definition scoped to a madrasa tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "key": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "baseCategory": { "type": "string", "enum": ["muhtamim", "madrasa_admin", "nazim_e_talimat", "muhasib", "ustad", "katib", "student", "guardian"] },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "nameBn": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "permissions": { "type": "array" },
+        "isSystem": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "key", "nameEn", "nameBn", "nameAr", "isSystem", "createdAt", "updatedAt"]
+    },
+    "Permission": {
+      "title": "Permission",
+      "description": "Granular module permission definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "key": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "module": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "action": { "type": "string", "enum": ["view", "create", "edit", "delete", "approve", "export", "manage"] },
+        "description": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "key", "module", "action", "createdAt", "updatedAt"]
+    },
+    "RolePermission": {
+      "title": "RolePermission",
+      "description": "Mapping between RBAC role and granular permission.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roleKey": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "permissionKey": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "roleKey", "permissionKey", "createdAt", "updatedAt"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Explicit user role assignment within a tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roleKey": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "assignedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "userId", "roleKey", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "TenantSettings": {
+      "title": "TenantSettings",
+      "description": "Per-madrasa configuration and enabled modules.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "currency": { "type": "string", "enum": ["BDT"] },
+        "timezone": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "defaultPublicLocale": { "type": "string", "enum": ["bn", "ar", "en"] },
+        "admissionsOpen": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "academicYear", "currency", "timezone", "defaultPublicLocale", "admissionsOpen", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable tenant-aware security and administrative audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "actorUid", "actorEmail", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Qawmi academic division (e.g., Noorani, Hifz, Kitab, Ifta).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameBn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "headTeacher": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "nameEn", "nameBn", "nameAr", "createdAt", "updatedAt"]
+    },
+    "JamatClass": {
+      "title": "JamatClass",
+      "description": "Academic class/jamat within a department.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameBn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "capacity": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "classTeacherId": { "type": "string", "maxLength": 128 },
+        "classTeacherName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "departmentId", "nameEn", "nameBn", "nameAr", "capacity", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Tenant-isolated comprehensive madrasa student record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentCode": { "type": "string", "maxLength": 40 },
+        "admissionNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameBn": { "type": "string", "maxLength": 120 },
+        "nameAr": { "type": "string", "maxLength": 120 },
+        "fatherName": { "type": "string", "maxLength": 120 },
+        "motherName": { "type": "string", "maxLength": 120 },
+        "guardianName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "guardianRelation": { "type": "string", "maxLength": 60 },
+        "guardianPhone": { "type": "string", "maxLength": 30 },
+        "dateOfBirth": { "type": "string", "maxLength": 30 },
+        "gender": { "type": "string", "enum": ["male", "female"] },
+        "presentAddress": { "type": "string", "maxLength": 300 },
+        "permanentAddress": { "type": "string", "maxLength": 300 },
+        "contactNumber": { "type": "string", "maxLength": 30 },
+        "emergencyContact": { "type": "string", "maxLength": 30 },
+        "previousInstitution": { "type": "string", "maxLength": 160 },
+        "admissionDate": { "type": "string", "maxLength": 30 },
+        "academicYearId": { "type": "string", "maxLength": 128 },
+        "academicYearName": { "type": "string", "maxLength": 60 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 80 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "jamatName": { "type": "string", "maxLength": 80 },
+        "sectionId": { "type": "string", "maxLength": 128 },
+        "sectionName": { "type": "string", "maxLength": 60 },
+        "residentialType": { "type": "string", "enum": ["residential", "non_residential", "lillah"] },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "documents": { "type": "array" },
+        "remarks": { "type": "string", "maxLength": 1000 },
+        "academicHistory": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "leave", "transferred", "graduated", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "admissionNo", "fullName", "guardianName", "departmentName", "jamatName", "residentialType", "status", "createdAt", "updatedAt"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Tenant-isolated ustad, faculty, or administrative staff record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeCode": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "staffType": { "type": "string", "enum": ["teacher", "staff"] },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "designation": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "departmentName": { "type": "string", "maxLength": 80 },
+        "qualification": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 254 },
+        "address": { "type": "string", "maxLength": 300 },
+        "joiningDate": { "type": "string", "maxLength": 30 },
+        "assignedClassIds": { "type": "array" },
+        "assignedSubjectIds": { "type": "array" },
+        "monthlySalaryBdt": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "on_leave", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "employeeCode", "fullName", "designation", "departmentName", "monthlySalaryBdt", "status", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily jamat attendance summary record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "jamatName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "presentCount": { "type": "integer" },
+        "absentCount": { "type": "integer" },
+        "leaveCount": { "type": "integer" },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "date", "jamatName", "presentCount", "absentCount", "leaveCount", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "ExamRecord": {
+      "title": "ExamRecord",
+      "description": "Examination term and result summary.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "termName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "jamatName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "subjectName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "marksObtained": { "type": "integer" },
+        "totalMarks": { "type": "integer" },
+        "gradeLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "termName", "jamatName", "subjectName", "studentName", "marksObtained", "totalMarks", "gradeLabel", "createdAt", "updatedAt"]
+    },
+    "FinanceTransaction": {
+      "title": "FinanceTransaction",
+      "description": "Immutable tenant-isolated income and expense ledger voucher in BDT with reversal and approval tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "voucherNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "txType": { "type": "string", "enum": ["income", "expense"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "amountBdt": { "type": "integer" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "paymentMethod": { "type": "string", "enum": ["cash", "bank", "mfs", "cheque"] },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "accountName": { "type": "string", "maxLength": 120 },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "attachmentName": { "type": "string", "maxLength": 160 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "isReversed": { "type": "boolean" },
+        "reversalOfTxId": { "type": "string", "maxLength": 128 },
+        "reversedByTxId": { "type": "string", "maxLength": 128 },
+        "reversalReason": { "type": "string", "maxLength": 240 },
+        "txDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "voucherNo", "txType", "category", "amountBdt", "txDate", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "CmsPost": {
+      "title": "CmsPost",
+      "description": "Tenant CMS post for public Notice Board, News, and Events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postType": { "type": "string", "enum": ["notice", "news", "event", "academic"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 1200 },
+        "eventDate": { "type": "string", "maxLength": 30 },
+        "isPublished": { "type": "boolean" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "postType", "title", "summary", "isPublished", "authorUid", "createdAt", "updatedAt"]
+    },
+    "PublicInquiry": {
+      "title": "PublicInquiry",
+      "description": "Public contact or admission inquiry submitted on a madrasa website.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 30 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 4, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["new", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "senderName", "phone", "subject", "message", "status", "createdAt"]
+    },
+    "WebsiteTemplate": {
+      "title": "WebsiteTemplate",
+      "description": "Platform-curated responsive template design definition for madrasa websites.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["traditional_islamic", "modern_institutional", "minimal_clean"] },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameBn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "descriptionEn": { "type": "string", "maxLength": 400 },
+        "descriptionBn": { "type": "string", "maxLength": 400 },
+        "descriptionAr": { "type": "string", "maxLength": 400 },
+        "defaultPrimaryColor": { "type": "string", "maxLength": 20 },
+        "defaultSecondaryColor": { "type": "string", "maxLength": 20 },
+        "defaultHeaderStyle": { "type": "string", "enum": ["classic", "centered", "minimal"] },
+        "previewImageUrl": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "nameEn", "nameBn", "nameAr", "defaultPrimaryColor", "defaultSecondaryColor", "defaultHeaderStyle", "previewImageUrl"]
+    },
+    "WebsiteSettings": {
+      "title": "WebsiteSettings",
+      "description": "Independent tenant website branding, template choice, language, and publishing state.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "templateId": { "type": "string", "enum": ["traditional_islamic", "modern_institutional", "minimal_clean"] },
+        "siteTitleEn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "siteTitleBn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "siteTitleAr": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "taglineEn": { "type": "string", "maxLength": 240 },
+        "taglineBn": { "type": "string", "maxLength": 240 },
+        "taglineAr": { "type": "string", "maxLength": 240 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "faviconUrl": { "type": "string", "maxLength": 500 },
+        "primaryColor": { "type": "string", "maxLength": 20 },
+        "secondaryColor": { "type": "string", "maxLength": 20 },
+        "headerStyle": { "type": "string", "enum": ["classic", "centered", "minimal"] },
+        "footerTextEn": { "type": "string", "maxLength": 300 },
+        "footerTextBn": { "type": "string", "maxLength": 300 },
+        "footerTextAr": { "type": "string", "maxLength": 300 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "contactEmail": { "type": "string", "maxLength": 254 },
+        "contactAddress": { "type": "string", "maxLength": 300 },
+        "socialFacebook": { "type": "string", "maxLength": 300 },
+        "socialYoutube": { "type": "string", "maxLength": 300 },
+        "socialWhatsapp": { "type": "string", "maxLength": 60 },
+        "socialWebsite": { "type": "string", "maxLength": 300 },
+        "enabledLanguages": { "type": "array" },
+        "defaultLanguage": { "type": "string", "enum": ["bn", "ar", "en"] },
+        "featuredHeroImage": { "type": "string", "maxLength": 500 },
+        "featuredAboutImage": { "type": "string", "maxLength": 500 },
+        "principalName": { "type": "string", "maxLength": 120 },
+        "principalTitle": { "type": "string", "maxLength": 120 },
+        "principalMessageEn": { "type": "string", "maxLength": 2000 },
+        "principalMessageBn": { "type": "string", "maxLength": 2000 },
+        "principalMessageAr": { "type": "string", "maxLength": 2000 },
+        "facultyProfiles": { "type": "array" },
+        "publishingMode": { "type": "string", "enum": ["draft", "published"] },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "templateId", "siteTitleEn", "siteTitleBn", "siteTitleAr", "primaryColor", "secondaryColor", "headerStyle", "enabledLanguages", "defaultLanguage", "publishingMode", "createdAt", "updatedAt"]
+    },
+    "WebsitePage": {
+      "title": "WebsitePage",
+      "description": "Custom tenant CMS page with multilingual titles, content, SEO metadata, and publishing status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "titleEn": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "titleBn": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "titleAr": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "contentEn": { "type": "string", "maxLength": 12000 },
+        "contentBn": { "type": "string", "maxLength": 12000 },
+        "contentAr": { "type": "string", "maxLength": 12000 },
+        "featuredImage": { "type": "string", "maxLength": 500 },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "slug", "titleEn", "titleBn", "titleAr", "status", "authorUid", "createdAt", "updatedAt"]
+    },
+    "WebsiteSection": {
+      "title": "WebsiteSection",
+      "description": "Configurable ordered homepage builder section scoped to a tenant website.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sectionType": { "type": "string", "enum": ["hero", "about", "principal_message", "departments", "programs", "teachers", "notices", "news_events", "gallery", "admissions", "contact"] },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "titleBn": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "subtitleEn": { "type": "string", "maxLength": 400 },
+        "subtitleBn": { "type": "string", "maxLength": 400 },
+        "subtitleAr": { "type": "string", "maxLength": 400 },
+        "bodyEn": { "type": "string", "maxLength": 4000 },
+        "bodyBn": { "type": "string", "maxLength": 4000 },
+        "bodyAr": { "type": "string", "maxLength": 4000 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "ctaLabelEn": { "type": "string", "maxLength": 80 },
+        "ctaLabelBn": { "type": "string", "maxLength": 80 },
+        "ctaLabelAr": { "type": "string", "maxLength": 80 },
+        "ctaHref": { "type": "string", "maxLength": 200 },
+        "sortOrder": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "sectionType", "titleEn", "titleBn", "titleAr", "sortOrder", "enabled", "createdAt", "updatedAt"]
+    },
+    "WebsiteNavigation": {
+      "title": "WebsiteNavigation",
+      "description": "Custom navigation item for a madrasa public website.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "labelEn": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "labelBn": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "labelAr": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetType": { "type": "string", "enum": ["builtin", "page", "external"] },
+        "targetValue": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "sortOrder": { "type": "integer" },
+        "visible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "labelEn", "labelBn", "labelAr", "targetType", "targetValue", "sortOrder", "visible", "createdAt", "updatedAt"]
+    },
+    "WebsiteNotice": {
+      "title": "WebsiteNotice",
+      "description": "Official madrasa website notice with pinning, expiry date, and PDF attachment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "titleEn": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "titleBn": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "titleAr": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "bodyEn": { "type": "string", "maxLength": 4000 },
+        "bodyBn": { "type": "string", "maxLength": 4000 },
+        "bodyAr": { "type": "string", "maxLength": 4000 },
+        "publishDate": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "expiryDate": { "type": "string", "maxLength": 30 },
+        "isPinned": { "type": "boolean" },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "attachmentName": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "titleEn", "titleBn", "titleAr", "publishDate", "isPinned", "status", "authorUid", "createdAt", "updatedAt"]
+    },
+    "WebsiteNews": {
+      "title": "WebsiteNews",
+      "description": "Multilingual madrasa news article with optional scheduled publication.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "titleEn": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "titleBn": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "titleAr": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "summaryEn": { "type": "string", "maxLength": 500 },
+        "summaryBn": { "type": "string", "maxLength": 500 },
+        "summaryAr": { "type": "string", "maxLength": 500 },
+        "bodyEn": { "type": "string", "maxLength": 8000 },
+        "bodyBn": { "type": "string", "maxLength": 8000 },
+        "bodyAr": { "type": "string", "maxLength": 8000 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "publishDate": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "scheduledAt": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "titleEn", "titleBn", "titleAr", "publishDate", "status", "authorUid", "createdAt", "updatedAt"]
+    },
+    "WebsiteEvent": {
+      "title": "WebsiteEvent",
+      "description": "Madrasa public event or mahfil announcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "titleEn": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "titleBn": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "titleAr": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "descriptionEn": { "type": "string", "maxLength": 4000 },
+        "descriptionBn": { "type": "string", "maxLength": 4000 },
+        "descriptionAr": { "type": "string", "maxLength": 4000 },
+        "eventDate": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "venue": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "titleEn", "titleBn", "titleAr", "eventDate", "venue", "status", "authorUid", "createdAt", "updatedAt"]
+    },
+    "WebsiteMedia": {
+      "title": "WebsiteMedia",
+      "description": "Tenant media library asset metadata referencing persistent cloud storage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "fileType": { "type": "string", "enum": ["image", "pdf"] },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "sizeBytes": { "type": "integer" },
+        "url": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "altText": { "type": "string", "maxLength": 200 },
+        "accessScope": { "type": "string", "enum": ["public", "private"] },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "fileName", "fileType", "mimeType", "sizeBytes", "url", "accessScope", "uploadedBy", "createdAt"]
+    },
+    "WebsiteGallery": {
+      "title": "WebsiteGallery",
+      "description": "Tenant photo gallery entry for public website.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "titleEn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "titleBn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "titleAr": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "captionEn": { "type": "string", "maxLength": 300 },
+        "captionBn": { "type": "string", "maxLength": 300 },
+        "captionAr": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "titleEn", "titleBn", "titleAr", "category", "imageUrl", "status", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "WebsiteTranslation": {
+      "title": "WebsiteTranslation",
+      "description": "Administrator-approved custom multilingual website phrase overrides.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "key": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "en": { "type": "string", "maxLength": 1000 },
+        "bn": { "type": "string", "maxLength": 1000 },
+        "ar": { "type": "string", "maxLength": 1000 },
+        "approvedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "key", "en", "bn", "ar", "approvedBy", "updatedAt"]
+    },
+    "AcademicYear": {
+      "title": "AcademicYear",
+      "description": "Tenant-configurable academic year or Hijri/Gregorian session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "hijriRange": { "type": "string", "maxLength": 80 },
+        "startDate": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "endDate": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "isCurrent": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "name", "startDate", "endDate", "isCurrent", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "AcademicTerm": {
+      "title": "AcademicTerm",
+      "description": "Configurable exam/study term within an academic year.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "academicYearId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameBn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "startDate": { "type": "string", "maxLength": 30 },
+        "endDate": { "type": "string", "maxLength": 30 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "academicYearId", "nameEn", "nameBn", "nameAr", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "AcademicSection": {
+      "title": "AcademicSection",
+      "description": "Section or division inside a Jamaat/Class.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "roomNo": { "type": "string", "maxLength": 40 },
+        "capacity": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "classId", "name", "capacity", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Tenant-configurable academic subject or Kitab.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "nameBn": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "subjectType": { "type": "string", "enum": ["kitab", "hifz", "tajweed", "arabic", "general"] },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "code", "nameEn", "nameBn", "nameAr", "subjectType", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "ClassSubject": {
+      "title": "ClassSubject",
+      "description": "Unique subject assignment to a class for a given academic year with assigned teacher and mark thresholds.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "academicYearId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subjectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "fullMarks": { "type": "integer" },
+        "passMarks": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "academicYearId", "classId", "subjectId", "fullMarks", "passMarks", "sortOrder", "isActive", "createdAt", "updatedAt"]
+    },
+    "Syllabus": {
+      "title": "Syllabus",
+      "description": "Kitab/curriculum syllabus definition per class, subject, and year.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "academicYearId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subjectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "termId": { "type": "string", "maxLength": 128 },
+        "kitabName": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "chaptersSummary": { "type": "string", "minLength": 2, "maxLength": 4000 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "academicYearId", "classId", "subjectId", "kitabName", "chaptersSummary", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "StudentAttendance": {
+      "title": "StudentAttendance",
+      "description": "Individual student daily attendance record with duplicate-preventing deterministic ID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "academicYearId": { "type": "string", "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "jamatName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sectionId": { "type": "string", "maxLength": 128 },
+        "sectionName": { "type": "string", "maxLength": 80 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "admissionNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["present", "absent", "late", "leave"] },
+        "remarks": { "type": "string", "maxLength": 300 },
+        "markedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "correctedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "date", "classId", "jamatName", "studentId", "studentName", "admissionNo", "status", "markedBy", "createdAt", "updatedAt"]
+    },
+    "StaffAttendance": {
+      "title": "StaffAttendance",
+      "description": "Teacher and staff daily attendance record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "staffName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "designation": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["present", "absent", "late", "leave"] },
+        "checkInTime": { "type": "string", "maxLength": 20 },
+        "remarks": { "type": "string", "maxLength": 300 },
+        "markedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "date", "teacherId", "employeeCode", "staffName", "designation", "status", "markedBy", "createdAt", "updatedAt"]
+    },
+    "GradingScale": {
+      "title": "GradingScale",
+      "description": "Configurable grading scale (Qawmi Taqdir, GPA, or Marks-only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "systemType": { "type": "string", "enum": ["qawmi_taqdir", "gpa_standard", "marks_only"] },
+        "bands": { "type": "array" },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "name", "systemType", "bands", "isDefault", "createdAt", "updatedAt"]
+    },
+    "Examination": {
+      "title": "Examination",
+      "description": "Structured examination event configured for a class, term, and grading scale.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "academicYearId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "academicYearName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "termId": { "type": "string", "maxLength": 128 },
+        "termName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "jamatName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "examDate": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "gradingScaleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subjects": { "type": "array" },
+        "status": { "type": "string", "enum": ["scheduled", "marks_entry", "published"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "name", "academicYearId", "academicYearName", "termName", "classId", "jamatName", "examDate", "gradingScaleId", "subjects", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ExamMarkEntry": {
+      "title": "ExamMarkEntry",
+      "description": "Per-student, per-subject mark entry with duplicate-preventing deterministic ID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "examId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "admissionNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subjectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "marksObtained": { "type": "number" },
+        "fullMarks": { "type": "integer" },
+        "passMarks": { "type": "integer" },
+        "isAbsent": { "type": "boolean" },
+        "gradeLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "passed": { "type": "boolean" },
+        "remarks": { "type": "string", "maxLength": 300 },
+        "enteredBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "examId", "studentId", "studentName", "admissionNo", "classId", "subjectId", "subjectName", "marksObtained", "fullMarks", "passMarks", "isAbsent", "gradeLabel", "passed", "enteredBy", "createdAt", "updatedAt"]
+    },
+    "ClassRoutineSlot": {
+      "title": "ClassRoutineSlot",
+      "description": "Timetable slot with teacher, room, class, day, and time range.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "academicYearId": { "type": "string", "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "jamatName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sectionId": { "type": "string", "maxLength": 128 },
+        "sectionName": { "type": "string", "maxLength": 80 },
+        "subjectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dayOfWeek": { "type": "string", "enum": ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday"] },
+        "startTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "endTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "roomNo": { "type": "string", "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "classId", "jamatName", "subjectId", "subjectName", "teacherId", "teacherName", "dayOfWeek", "startTime", "endTime", "isActive", "createdAt", "updatedAt"]
+    },
+    "AcademicCalendarEvent": {
+      "title": "AcademicCalendarEvent",
+      "description": "Madrasa academic, exam, holiday, and admission calendar item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "category": { "type": "string", "enum": ["academic", "exam", "holiday", "admission", "institutional"] },
+        "startDate": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "endDate": { "type": "string", "maxLength": 30 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "isPublic": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "title", "category", "startDate", "isPublic", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AdmissionApplication": {
+      "title": "AdmissionApplication",
+      "description": "Student admission application with atomic conversion tracking to prevent duplicate enrollments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "applicationNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "applicantNameEn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "applicantNameBn": { "type": "string", "maxLength": 120 },
+        "applicantNameAr": { "type": "string", "maxLength": 120 },
+        "fatherName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "motherName": { "type": "string", "maxLength": 120 },
+        "guardianName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "guardianPhone": { "type": "string", "minLength": 5, "maxLength": 30 },
+        "dateOfBirth": { "type": "string", "maxLength": 30 },
+        "gender": { "type": "string", "enum": ["male", "female"] },
+        "presentAddress": { "type": "string", "maxLength": 300 },
+        "permanentAddress": { "type": "string", "maxLength": 300 },
+        "emergencyContact": { "type": "string", "maxLength": 30 },
+        "previousInstitution": { "type": "string", "maxLength": 160 },
+        "desiredAcademicYearId": { "type": "string", "maxLength": 128 },
+        "desiredDepartmentId": { "type": "string", "maxLength": 128 },
+        "desiredDepartmentName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "desiredClassId": { "type": "string", "maxLength": 128 },
+        "desiredJamatName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "residentialType": { "type": "string", "enum": ["residential", "non_residential", "lillah"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "under_review", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 40 },
+        "convertedStudentId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "applicationNo", "applicantNameEn", "fatherName", "guardianName", "guardianPhone", "gender", "desiredDepartmentName", "desiredJamatName", "residentialType", "status", "createdAt", "updatedAt"]
+    },
+    "FinanceCategory": {
+      "title": "FinanceCategory",
+      "description": "Custom or default income/expense category per madrasa tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "txType": { "type": "string", "enum": ["income", "expense"] },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "nameBn": { "type": "string", "maxLength": 80 },
+        "isDefault": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "txType", "nameEn", "isDefault", "isActive", "createdAt", "updatedAt"]
+    },
+    "FinanceAccount": {
+      "title": "FinanceAccount",
+      "description": "Tenant cashbox, bank, or MFS financial account.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "accountType": { "type": "string", "enum": ["cash", "bank", "mfs"] },
+        "providerName": { "type": "string", "maxLength": 100 },
+        "accountNumber": { "type": "string", "maxLength": 60 },
+        "openingBalanceBdt": { "type": "integer" },
+        "currentBalanceBdt": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "name", "accountType", "openingBalanceBdt", "currentBalanceBdt", "isActive", "createdAt", "updatedAt"]
+    },
+    "FinanceTransfer": {
+      "title": "FinanceTransfer",
+      "description": "Inter-account transfer record inside a madrasa tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transferNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "fromAccountId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromAccountName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "toAccountId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toAccountName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amountBdt": { "type": "integer" },
+        "transferDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isReversed": { "type": "boolean" },
+        "reversalReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "transferNo", "fromAccountId", "fromAccountName", "toAccountId", "toAccountName", "amountBdt", "transferDate", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "FeeStructure": {
+      "title": "FeeStructure",
+      "description": "Configurable fee definition per madrasa, Jamaat, or residency.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "feeType": { "type": "string", "enum": ["admission", "monthly", "exam", "hostel", "other"] },
+        "academicYearId": { "type": "string", "maxLength": 128 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "jamatName": { "type": "string", "maxLength": 80 },
+        "residentialType": { "type": "string", "enum": ["all", "residential", "non_residential", "lillah"] },
+        "amountBdt": { "type": "integer" },
+        "frequency": { "type": "string", "enum": ["one_time", "monthly", "per_exam"] },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "name", "feeType", "amountBdt", "frequency", "isActive", "createdAt", "updatedAt"]
+    },
+    "StudentFeeInvoice": {
+      "title": "StudentFeeInvoice",
+      "description": "Student fee due invoice tracking paid amount and remaining balance.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "invoiceNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "admissionNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "jamatName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "feeStructureId": { "type": "string", "maxLength": 128 },
+        "feeName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "feeType": { "type": "string", "enum": ["admission", "monthly", "exam", "hostel", "other"] },
+        "billingMonth": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "amountDueBdt": { "type": "integer" },
+        "paidAmountBdt": { "type": "integer" },
+        "balanceDueBdt": { "type": "integer" },
+        "status": { "type": "string", "enum": ["unpaid", "partial", "paid", "waived"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "invoiceNo", "studentId", "studentName", "admissionNo", "jamatName", "feeName", "feeType", "dueDate", "amountDueBdt", "paidAmountBdt", "balanceDueBdt", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FeePayment": {
+      "title": "FeePayment",
+      "description": "Immutable student fee payment receipt.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "receiptNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "admissionNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "jamatName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "feeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amountBdt": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "bank", "mfs", "cheque"] },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "accountName": { "type": "string", "maxLength": 120 },
+        "paymentDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "financeTxId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isReversed": { "type": "boolean" },
+        "reversalReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "receiptNo", "invoiceId", "studentId", "studentName", "admissionNo", "jamatName", "feeName", "amountBdt", "paymentMethod", "paymentDate", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "DonationRecord": {
+      "title": "DonationRecord",
+      "description": "Madrasa donation record (Lillah, Zakat, Sadaqah, General, Construction).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "receiptNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "donorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "donorPhone": { "type": "string", "maxLength": 30 },
+        "donorAddress": { "type": "string", "maxLength": 240 },
+        "isAnonymous": { "type": "boolean" },
+        "category": { "type": "string", "enum": ["lillah", "zakat", "sadaqah", "general", "construction"] },
+        "amountBdt": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "bank", "mfs", "cheque"] },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "accountName": { "type": "string", "maxLength": 120 },
+        "donationDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "financeTxId": { "type": "string", "maxLength": 128 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isReversed": { "type": "boolean" },
+        "reversalReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "receiptNo", "donorName", "isAnonymous", "category", "amountBdt", "paymentMethod", "donationDate", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "SalaryStructure": {
+      "title": "SalaryStructure",
+      "description": "Teacher and staff salary breakdown (strictly finance-protected).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "staffName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "designation": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "baseSalaryBdt": { "type": "integer" },
+        "housingAllowanceBdt": { "type": "integer" },
+        "medicalAllowanceBdt": { "type": "integer" },
+        "otherAllowanceBdt": { "type": "integer" },
+        "deductionBdt": { "type": "integer" },
+        "netSalaryBdt": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "teacherId", "employeeCode", "staffName", "designation", "baseSalaryBdt", "housingAllowanceBdt", "medicalAllowanceBdt", "otherAllowanceBdt", "deductionBdt", "netSalaryBdt", "isActive", "createdAt", "updatedAt"]
+    },
+    "PayrollRecord": {
+      "title": "PayrollRecord",
+      "description": "Monthly staff salary disbursement record and printable slip.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "slipNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "staffName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "designation": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "salaryMonth": { "type": "string", "minLength": 6, "maxLength": 20 },
+        "baseSalaryBdt": { "type": "integer" },
+        "allowancesBdt": { "type": "integer" },
+        "deductionsBdt": { "type": "integer" },
+        "netSalaryBdt": { "type": "integer" },
+        "status": { "type": "string", "enum": ["unpaid", "paid"] },
+        "paidDate": { "type": "string", "maxLength": 20 },
+        "paymentMethod": { "type": "string", "enum": ["cash", "bank", "mfs", "cheque"] },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "accountName": { "type": "string", "maxLength": 120 },
+        "financeTxId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "slipNo", "teacherId", "employeeCode", "staffName", "designation", "salaryMonth", "baseSalaryBdt", "allowancesBdt", "deductionsBdt", "netSalaryBdt", "status", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "TenantNotification": {
+      "title": "TenantNotification",
+      "description": "Tenant-scoped internal alert and notification item with read receipts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "enum": ["new_admission", "important_notice", "attendance_reminder", "exam_announcement", "fee_due_reminder", "financial_approval_request", "admin_update"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "targetRoles": { "type": "array" },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "linkTab": { "type": "string", "maxLength": 40 },
+        "readByUids": { "type": "array" },
+        "channelReadiness": { "type": "object" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "category", "title", "message", "readByUids", "createdBy", "createdAt", "updatedAt"]
+    },
+    "TenantSubscription": {
+      "title": "TenantSubscription",
+      "description": "Non-billing subscription tier and trial readiness record per tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "planId": { "type": "string", "enum": ["free", "basic", "standard", "premium", "markaz"] },
+        "status": { "type": "string", "enum": ["trial", "active", "past_due", "cancelled"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "yearly"] },
+        "trialEndsAt": { "type": "string", "maxLength": 40 },
+        "currentPeriodStart": { "type": "string", "maxLength": 40 },
+        "currentPeriodEnd": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "planId", "status", "billingCycle", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "HifzDailyLog": {
+      "title": "HifzDailyLog",
+      "description": "Daily Sabaq, Sabqi, Amukhta, Para progress, and lokma count log for a student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "admissionNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "logDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "trackType": { "type": "string", "enum": ["hifz", "nazera", "qaida"] },
+        "paraNo": { "type": "integer" },
+        "sabaqDetail": { "type": "string", "maxLength": 240 },
+        "sabaqLines": { "type": "integer" },
+        "sabqiDetail": { "type": "string", "maxLength": 240 },
+        "amukhtaDetail": { "type": "string", "maxLength": 240 },
+        "lokmaCount": { "type": "integer" },
+        "qualityGrade": { "type": "string", "enum": ["mumtaz", "jayyid_jiddan", "jayyid", "maqbul", "needs_repeat"] },
+        "ustadRemarks": { "type": "string", "maxLength": 300 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "studentId", "studentName", "admissionNo", "logDate", "trackType", "paraNo", "sabaqDetail", "sabaqLines", "sabqiDetail", "amukhtaDetail", "lokmaCount", "qualityGrade", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "HifzEvaluation": {
+      "title": "HifzEvaluation",
+      "description": "Monthly Hifz/Nazera evaluation and Para completion milestone.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "admissionNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "evaluationMonth": { "type": "string", "minLength": 7, "maxLength": 10 },
+        "trackType": { "type": "string", "enum": ["hifz", "nazera", "qaida"] },
+        "completedParas": { "type": "integer" },
+        "totalLogsCount": { "type": "integer" },
+        "totalLokmaCount": { "type": "integer" },
+        "averageLinesPerDay": { "type": "number" },
+        "overallGrade": { "type": "string", "enum": ["mumtaz", "jayyid_jiddan", "jayyid", "maqbul", "needs_repeat"] },
+        "ustadComment": { "type": "string", "maxLength": 400 },
+        "evaluatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "studentId", "studentName", "admissionNo", "evaluationMonth", "trackType", "completedParas", "totalLogsCount", "totalLokmaCount", "averageLinesPerDay", "overallGrade", "evaluatedBy", "createdAt", "updatedAt"]
+    },
+    "HostelRoom": {
+      "title": "HostelRoom",
+      "description": "Darul Iqama dormitory room definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "buildingName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "floorLabel": { "type": "string", "maxLength": 40 },
+        "capacity": { "type": "integer" },
+        "roomType": { "type": "string", "enum": ["paid", "lillah", "mixed"] },
+        "monthlySeatRentBdt": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "roomNo", "buildingName", "capacity", "roomType", "monthlySeatRentBdt", "isActive", "createdAt", "updatedAt"]
+    },
+    "HostelAllocation": {
+      "title": "HostelAllocation",
+      "description": "Student seat assignment inside Darul Iqama.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "seatNo": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "admissionNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "jamatName": { "type": "string", "maxLength": 80 },
+        "boarderType": { "type": "string", "enum": ["paid", "lillah"] },
+        "monthlyFeeBdt": { "type": "integer" },
+        "startDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["active", "vacated"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "roomId", "roomNo", "seatNo", "studentId", "studentName", "admissionNo", "jamatName", "boarderType", "monthlyFeeBdt", "startDate", "status", "createdAt", "updatedAt"]
+    },
+    "MessMealLog": {
+      "title": "MessMealLog",
+      "description": "Daily boarding meal headcount split between paid and lillah boarders.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mealDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "paidBoarderCount": { "type": "integer" },
+        "lillahBoarderCount": { "type": "integer" },
+        "staffGuestCount": { "type": "integer" },
+        "breakfastCount": { "type": "integer" },
+        "lunchCount": { "type": "integer" },
+        "dinnerCount": { "type": "integer" },
+        "totalMeals": { "type": "integer" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "mealDate", "paidBoarderCount", "lillahBoarderCount", "staffGuestCount", "breakfastCount", "lunchCount", "dinnerCount", "totalMeals", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "MessExpense": {
+      "title": "MessExpense",
+      "description": "Daily boarding bazar and kitchen expense entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "expenseDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "itemSummary": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "category": { "type": "string", "enum": ["bazar", "rice_grain", "gas_fuel", "spices", "cook_wages", "other"] },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "amountBdt": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "bank", "mfs", "cheque"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "financeTxId": { "type": "string", "maxLength": 128 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "expenseDate", "itemSummary", "category", "amountBdt", "paymentMethod", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "AutomationSettings": {
+      "title": "AutomationSettings",
+      "description": "Non-secret SMS, WhatsApp, and Email templates and automation toggles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "smsEnabled": { "type": "boolean" },
+        "whatsappEnabled": { "type": "boolean" },
+        "emailEnabled": { "type": "boolean" },
+        "autoAbsenceAlert": { "type": "boolean" },
+        "autoFeeReminder": { "type": "boolean" },
+        "autoExamResultAlert": { "type": "boolean" },
+        "autoDonationReceipt": { "type": "boolean" },
+        "templates": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "senderName", "smsEnabled", "whatsappEnabled", "emailEnabled", "autoAbsenceAlert", "autoFeeReminder", "autoExamResultAlert", "autoDonationReceipt", "templates", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "CommunicationLog": {
+      "title": "CommunicationLog",
+      "description": "Immutable outbound SMS, WhatsApp, and Email dispatch log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["sms", "whatsapp", "email"] },
+        "eventType": { "type": "string", "enum": ["absence_alert", "fee_reminder", "exam_result", "donation_receipt", "admission_update", "general_notice"] },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "recipientAddress": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "messagePreview": { "type": "string", "minLength": 2, "maxLength": 800 },
+        "status": { "type": "string", "enum": ["queued", "sent", "simulated", "failed"] },
+        "providerNote": { "type": "string", "maxLength": 240 },
+        "relatedEntityId": { "type": "string", "maxLength": 128 },
+        "sentBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "channel", "eventType", "recipientName", "recipientAddress", "messagePreview", "status", "sentBy", "createdAt"]
+    },
+    "PaymentGatewayConfig": {
+      "title": "PaymentGatewayConfig",
+      "description": "Public display numbers and enabled toggles for bKash, Nagad, Rocket, and SSLCommerz (no secrets).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mode": { "type": "string", "enum": ["sandbox", "manual_verify", "live"] },
+        "bkashEnabled": { "type": "boolean" },
+        "bkashMerchantNo": { "type": "string", "maxLength": 40 },
+        "nagadEnabled": { "type": "boolean" },
+        "nagadMerchantNo": { "type": "string", "maxLength": 40 },
+        "rocketEnabled": { "type": "boolean" },
+        "rocketMerchantNo": { "type": "string", "maxLength": 40 },
+        "sslcommerzEnabled": { "type": "boolean" },
+        "sslcommerzLabel": { "type": "string", "maxLength": 80 },
+        "publicDonationEnabled": { "type": "boolean" },
+        "studentOnlineFeeEnabled": { "type": "boolean" },
+        "autoReceiptEnabled": { "type": "boolean" },
+        "instructionsBn": { "type": "string", "maxLength": 400 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "mode", "bkashEnabled", "nagadEnabled", "rocketEnabled", "sslcommerzEnabled", "publicDonationEnabled", "studentOnlineFeeEnabled", "autoReceiptEnabled", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "OnlinePaymentRecord": {
+      "title": "OnlinePaymentRecord",
+      "description": "Online payment checkout and verification record for fees and donations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderRef": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "gateway": { "type": "string", "enum": ["bkash", "nagad", "rocket", "sslcommerz"] },
+        "gatewayTrxId": { "type": "string", "maxLength": 80 },
+        "purpose": { "type": "string", "enum": ["student_fee", "donation"] },
+        "amountBdt": { "type": "number" },
+        "payerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "payerPhone": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "payerEmail": { "type": "string", "maxLength": 200 },
+        "isAnonymous": { "type": "boolean" },
+        "donationCategory": { "type": "string", "enum": ["lillah", "zakat", "sadaqah", "general", "construction"] },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending_verification", "sandbox_completed", "verified", "rejected"] },
+        "receiptNo": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "linkedFinanceTxId": { "type": "string", "maxLength": 128 },
+        "linkedDonationId": { "type": "string", "maxLength": 128 },
+        "linkedFeePaymentId": { "type": "string", "maxLength": 128 },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "orderRef", "gateway", "purpose", "amountBdt", "payerName", "payerPhone", "status", "receiptNo", "createdAt", "updatedAt"]
+    },
+    "PortalStudentLink": {
+      "title": "PortalStudentLink",
+      "description": "Maps a Guardian or Student user UID to authorized student IDs inside a tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 254 },
+        "roleKey": { "type": "string", "enum": ["guardian", "student"] },
+        "studentIds": { "type": "array" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "userUid", "userEmail", "roleKey", "studentIds", "createdBy", "createdAt", "updatedAt"]
+    },
+    "IssuedDocument": {
+      "title": "IssuedDocument",
+      "description": "QR-verifiable ID cards, admit cards, testimonials, TCs, and Faregeen certificates (non-PII verification summary).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "verificationCode": { "type": "string" },
+        "docType": { "type": "string", "enum": ["student_id", "teacher_id", "admit_card", "testimonial", "tc", "faregeen_certificate"] },
+        "subjectType": { "type": "string", "enum": ["student", "teacher"] },
+        "subjectId": { "type": "string" },
+        "subjectName": { "type": "string" },
+        "subjectCode": { "type": "string" },
+        "jamatOrDesignation": { "type": "string" },
+        "issueDate": { "type": "string" },
+        "isRevoked": { "type": "boolean" },
+        "issuedBy": { "type": "string" }
+      },
+      "required": ["id", "tenantId", "verificationCode", "docType", "subjectType", "subjectId", "subjectName", "subjectCode", "jamatOrDesignation", "issueDate", "isRevoked", "issuedBy"]
+    },
+    "LibraryBook": {
+      "title": "LibraryBook",
+      "description": "Kutubkhana kitab catalog record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "bookCode": { "type": "string" },
+        "title": { "type": "string" },
+        "author": { "type": "string" },
+        "category": { "type": "string" },
+        "totalCopies": { "type": "integer" },
+        "availableCopies": { "type": "integer" }
+      },
+      "required": ["id", "tenantId", "bookCode", "title", "author", "category", "totalCopies", "availableCopies"]
+    },
+    "LibraryIssue": {
+      "title": "LibraryIssue",
+      "description": "Kutubkhana issue and return ledger.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "bookId": { "type": "string" },
+        "borrowerType": { "type": "string", "enum": ["student", "teacher"] },
+        "borrowerId": { "type": "string" },
+        "borrowerName": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "issueDate": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["issued", "returned", "lost"] }
+      },
+      "required": ["id", "tenantId", "bookId", "borrowerType", "borrowerId", "borrowerName", "quantity", "issueDate", "dueDate", "status"]
+    },
+    "FatwaQuestion": {
+      "title": "FatwaQuestion",
+      "description": "Darul Ifta question, Mufti assignment, draft ruling, and published archive item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "askerName": { "type": "string" },
+        "category": { "type": "string" },
+        "questionTitle": { "type": "string" },
+        "questionText": { "type": "string" },
+        "status": { "type": "string", "enum": ["submitted", "assigned", "draft_ready", "approved", "published", "rejected"] }
+      },
+      "required": ["id", "tenantId", "askerName", "category", "questionTitle", "questionText", "status"]
+    },
+    "AlumniRecord": {
+      "title": "AlumniRecord",
+      "description": "Faregeen alumni record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "lastJamat": { "type": "string" },
+        "passingYear": { "type": "string" }
+      },
+      "required": ["id", "tenantId", "fullName", "lastJamat", "passingYear"]
+    },
+    "AlumniEvent": {
+      "title": "AlumniEvent",
+      "description": "Dastarbandi and alumni reunion events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "title": { "type": "string" },
+        "eventType": { "type": "string" },
+        "eventDate": { "type": "string" },
+        "venue": { "type": "string" }
+      },
+      "required": ["id", "tenantId", "title", "eventType", "eventDate", "venue"]
+    },
+    "MadrasaBranch": {
+      "title": "MadrasaBranch",
+      "description": "Branch campus managed under a Markaz madrasa tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "branchCode": { "type": "string" },
+        "branchName": { "type": "string" },
+        "address": { "type": "string" },
+        "district": { "type": "string" },
+        "headName": { "type": "string" }
+      },
+      "required": ["id", "tenantId", "branchCode", "branchName", "address", "district", "headName"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account profiles, status, and language preferences."
+    },
+    "/platform_admins/{uid}": {
+      "schema": { "$ref": "#/entities/PlatformAdmin" },
+      "description": "Platform super-administrator directory."
+    },
+    "/platform_settings/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Platform-level configuration and subscription plan metadata."
+    },
+    "/website_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/WebsiteTemplate" },
+      "description": "Curated platform website template definitions."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Madrasa tenant root records."
+    },
+    "/tenant_memberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/TenantMembership" },
+      "description": "Deterministic tenant_uid membership and role mappings."
+    },
+    "/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/Role" },
+      "description": "Global/system RBAC role definitions."
+    },
+    "/permissions/{permissionId}": {
+      "schema": { "$ref": "#/entities/Permission" },
+      "description": "Granular RBAC permissions catalog."
+    },
+    "/role_permissions/{id}": {
+      "schema": { "$ref": "#/entities/RolePermission" },
+      "description": "Role-to-permission assignment records."
+    },
+    "/user_roles/{id}": {
+      "schema": { "$ref": "#/entities/UserRole" },
+      "description": "Explicit user-role assignment records."
+    },
+    "/tenant_settings/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantSettings" },
+      "description": "Tenant-specific operational settings."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable platform-wide audit logs."
+    },
+    "/tenants/{tenantId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/TenantMembership" },
+      "description": "Tenant-bound membership subcollection."
+    },
+    "/tenants/{tenantId}/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/Role" },
+      "description": "Tenant-scoped custom RBAC roles."
+    },
+    "/tenants/{tenantId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Tenant-bound immutable audit log subcollection."
+    },
+    "/tenants/{tenantId}/departments/{deptId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Tenant-scoped academic departments."
+    },
+    "/tenants/{tenantId}/classes/{classId}": {
+      "schema": { "$ref": "#/entities/JamatClass" },
+      "description": "Tenant-scoped jamats/classes."
+    },
+    "/tenants/{tenantId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Tenant-scoped student records."
+    },
+    "/tenants/{tenantId}/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "Tenant-scoped teacher records."
+    },
+    "/tenants/{tenantId}/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Tenant-scoped attendance logs."
+    },
+    "/tenants/{tenantId}/exams/{examId}": {
+      "schema": { "$ref": "#/entities/ExamRecord" },
+      "description": "Tenant-scoped examination marks."
+    },
+    "/tenants/{tenantId}/finance/{txId}": {
+      "schema": { "$ref": "#/entities/FinanceTransaction" },
+      "description": "Tenant-scoped accounting ledger."
+    },
+    "/tenants/{tenantId}/cms_posts/{postId}": {
+      "schema": { "$ref": "#/entities/CmsPost" },
+      "description": "Legacy tenant-scoped CMS posts."
+    },
+    "/tenants/{tenantId}/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/PublicInquiry" },
+      "description": "Tenant-scoped public website inquiries."
+    },
+    "/tenants/{tenantId}/website_settings/{docId}": {
+      "schema": { "$ref": "#/entities/WebsiteSettings" },
+      "description": "Tenant-isolated public website branding, template selection, and language configuration."
+    },
+    "/tenants/{tenantId}/website_pages/{pageId}": {
+      "schema": { "$ref": "#/entities/WebsitePage" },
+      "description": "Tenant-isolated custom CMS pages with SEO metadata."
+    },
+    "/tenants/{tenantId}/website_sections/{sectionId}": {
+      "schema": { "$ref": "#/entities/WebsiteSection" },
+      "description": "Tenant-isolated ordered homepage builder sections."
+    },
+    "/tenants/{tenantId}/website_navigation/{navId}": {
+      "schema": { "$ref": "#/entities/WebsiteNavigation" },
+      "description": "Tenant-isolated public website navigation items."
+    },
+    "/tenants/{tenantId}/website_notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/WebsiteNotice" },
+      "description": "Tenant-isolated official notices with expiry and PDF attachments."
+    },
+    "/tenants/{tenantId}/website_news/{newsId}": {
+      "schema": { "$ref": "#/entities/WebsiteNews" },
+      "description": "Tenant-isolated multilingual news articles."
+    },
+    "/tenants/{tenantId}/website_events/{eventId}": {
+      "schema": { "$ref": "#/entities/WebsiteEvent" },
+      "description": "Tenant-isolated events and mahfil schedules."
+    },
+    "/tenants/{tenantId}/website_media/{mediaId}": {
+      "schema": { "$ref": "#/entities/WebsiteMedia" },
+      "description": "Tenant-isolated persistent cloud storage media library index."
+    },
+    "/tenants/{tenantId}/website_gallery/{itemId}": {
+      "schema": { "$ref": "#/entities/WebsiteGallery" },
+      "description": "Tenant-isolated photo gallery items."
+    },
+    "/tenants/{tenantId}/website_translations/{translationId}": {
+      "schema": { "$ref": "#/entities/WebsiteTranslation" },
+      "description": "Tenant-isolated administrator-approved website translations."
+    },
+    "/tenants/{tenantId}/academic_years/{yearId}": {
+      "schema": { "$ref": "#/entities/AcademicYear" },
+      "description": "Tenant-scoped configurable academic years."
+    },
+    "/tenants/{tenantId}/academic_terms/{termId}": {
+      "schema": { "$ref": "#/entities/AcademicTerm" },
+      "description": "Tenant-scoped academic terms."
+    },
+    "/tenants/{tenantId}/sections/{sectionId}": {
+      "schema": { "$ref": "#/entities/AcademicSection" },
+      "description": "Tenant-scoped sections under classes/jamaats."
+    },
+    "/tenants/{tenantId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Tenant-scoped subjects and kitabs."
+    },
+    "/tenants/{tenantId}/class_subjects/{assignmentId}": {
+      "schema": { "$ref": "#/entities/ClassSubject" },
+      "description": "Tenant-scoped class-subject assignments with unique year+class+subject keys."
+    },
+    "/tenants/{tenantId}/syllabuses/{syllabusId}": {
+      "schema": { "$ref": "#/entities/Syllabus" },
+      "description": "Tenant-scoped class and subject syllabuses."
+    },
+    "/tenants/{tenantId}/student_attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/StudentAttendance" },
+      "description": "Tenant-scoped daily individual student attendance logs."
+    },
+    "/tenants/{tenantId}/staff_attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/StaffAttendance" },
+      "description": "Tenant-scoped daily teacher and staff attendance logs."
+    },
+    "/tenants/{tenantId}/grading_scales/{scaleId}": {
+      "schema": { "$ref": "#/entities/GradingScale" },
+      "description": "Tenant-scoped Qawmi Taqdir, GPA, and marks grading scales."
+    },
+    "/tenants/{tenantId}/examinations/{examId}": {
+      "schema": { "$ref": "#/entities/Examination" },
+      "description": "Tenant-scoped structured examination configurations."
+    },
+    "/tenants/{tenantId}/exam_marks/{markId}": {
+      "schema": { "$ref": "#/entities/ExamMarkEntry" },
+      "description": "Tenant-scoped student examination mark entries."
+    },
+    "/tenants/{tenantId}/class_routines/{slotId}": {
+      "schema": { "$ref": "#/entities/ClassRoutineSlot" },
+      "description": "Tenant-scoped timetable and class routine slots."
+    },
+    "/tenants/{tenantId}/academic_calendar/{eventId}": {
+      "schema": { "$ref": "#/entities/AcademicCalendarEvent" },
+      "description": "Tenant-scoped academic calendar events."
+    },
+    "/tenants/{tenantId}/admissions/{applicationId}": {
+      "schema": { "$ref": "#/entities/AdmissionApplication" },
+      "description": "Tenant-scoped admission applications and atomic approval status."
+    },
+    "/tenants/{tenantId}/finance_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/FinanceCategory" },
+      "description": "Tenant-scoped custom and default financial categories."
+    },
+    "/tenants/{tenantId}/finance_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/FinanceAccount" },
+      "description": "Tenant-scoped cash, bank, and MFS accounts."
+    },
+    "/tenants/{tenantId}/finance_transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/FinanceTransfer" },
+      "description": "Tenant-scoped inter-account financial transfers."
+    },
+    "/tenants/{tenantId}/fee_structures/{structureId}": {
+      "schema": { "$ref": "#/entities/FeeStructure" },
+      "description": "Tenant-scoped student fee configuration rules."
+    },
+    "/tenants/{tenantId}/student_fees/{invoiceId}": {
+      "schema": { "$ref": "#/entities/StudentFeeInvoice" },
+      "description": "Tenant-scoped student fee invoices and outstanding dues."
+    },
+    "/tenants/{tenantId}/fee_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/FeePayment" },
+      "description": "Tenant-scoped immutable student fee receipts."
+    },
+    "/tenants/{tenantId}/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/DonationRecord" },
+      "description": "Tenant-scoped Lillah, Zakat, and Sadaqah donation records."
+    },
+    "/tenants/{tenantId}/salary_structures/{structureId}": {
+      "schema": { "$ref": "#/entities/SalaryStructure" },
+      "description": "Tenant-scoped employee salary breakdown records."
+    },
+    "/tenants/{tenantId}/payroll_records/{payrollId}": {
+      "schema": { "$ref": "#/entities/PayrollRecord" },
+      "description": "Tenant-scoped monthly payroll records and salary slips."
+    },
+    "/tenants/{tenantId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/TenantNotification" },
+      "description": "Tenant-scoped internal notification inbox items."
+    },
+    "/tenant_subscriptions/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantSubscription" },
+      "description": "SaaS subscription tier, trial period, and billing cycle metadata per tenant."
+    },
+    "/tenants/{tenantId}/hifz_logs/{logId}": {
+      "schema": { "$ref": "#/entities/HifzDailyLog" },
+      "description": "Daily Hifz & Nazera Sabaq/Sabqi/Amukhta logs."
+    },
+    "/tenants/{tenantId}/hifz_evaluations/{evalId}": {
+      "schema": { "$ref": "#/entities/HifzEvaluation" },
+      "description": "Monthly Hifz & Nazera progress evaluations."
+    },
+    "/tenants/{tenantId}/hostel_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/HostelRoom" },
+      "description": "Darul Iqama dormitory rooms."
+    },
+    "/tenants/{tenantId}/hostel_allocations/{allocationId}": {
+      "schema": { "$ref": "#/entities/HostelAllocation" },
+      "description": "Darul Iqama student seat allocations."
+    },
+    "/tenants/{tenantId}/mess_meals/{mealId}": {
+      "schema": { "$ref": "#/entities/MessMealLog" },
+      "description": "Daily boarding meal headcounts."
+    },
+    "/tenants/{tenantId}/mess_expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/MessExpense" },
+      "description": "Daily boarding bazar and mess expenses."
+    },
+    "/tenants/{tenantId}/automation_settings/{docId}": {
+      "schema": { "$ref": "#/entities/AutomationSettings" },
+      "description": "SMS, WhatsApp, and Email templates and automation toggles."
+    },
+    "/tenants/{tenantId}/communication_logs/{logId}": {
+      "schema": { "$ref": "#/entities/CommunicationLog" },
+      "description": "Immutable outbound messaging dispatch logs."
+    },
+    "/tenants/{tenantId}/payment_gateway_config/{docId}": {
+      "schema": { "$ref": "#/entities/PaymentGatewayConfig" },
+      "description": "Non-secret payment gateway settings and merchant numbers."
+    },
+    "/tenants/{tenantId}/online_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/OnlinePaymentRecord" },
+      "description": "Immutable online fee and public donation checkout ledger."
+    },
+    "/tenants/{tenantId}/portal_links/{userUid}": {
+      "schema": { "$ref": "#/entities/PortalStudentLink" },
+      "description": "Links Guardian/Student UIDs to specific tenant student records."
+    },
+    "/tenants/{tenantId}/issued_documents/{docId}": {
+      "schema": { "$ref": "#/entities/IssuedDocument" },
+      "description": "QR-verifiable ID cards, admit cards, testimonials, TCs, and Faregeen certificates."
+    },
+    "/tenants/{tenantId}/library_books/{bookId}": {
+      "schema": { "$ref": "#/entities/LibraryBook" },
+      "description": "Kutubkhana kitab catalog."
+    },
+    "/tenants/{tenantId}/library_issues/{issueId}": {
+      "schema": { "$ref": "#/entities/LibraryIssue" },
+      "description": "Kutubkhana issue and return ledger."
+    },
+    "/tenants/{tenantId}/fatwa_questions/{fatwaId}": {
+      "schema": { "$ref": "#/entities/FatwaQuestion" },
+      "description": "Darul Ifta public questions, Mufti rulings, and published fatwa archive."
+    },
+    "/tenants/{tenantId}/alumni_records/{alumniId}": {
+      "schema": { "$ref": "#/entities/AlumniRecord" },
+      "description": "Faregeen alumni directory."
+    },
+    "/tenants/{tenantId}/alumni_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AlumniEvent" },
+      "description": "Dastarbandi and alumni reunion events."
+    },
+    "/tenants/{tenantId}/madrasa_branches/{branchId}": {
+      "schema": { "$ref": "#/entities/MadrasaBranch" },
+      "description": "Multi-branch campus management under a Markaz tenant."
+    }
+  }
+}

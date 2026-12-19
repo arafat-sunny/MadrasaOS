@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+    --font-bn: 'Hind Siliguri', 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-ar: 'Noto Naskh Arabic', 'Plus Jakarta Sans', serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-serif-editorial: 'Playfair Display', 'Lora', 'Noto Naskh Arabic', Georgia, serif;
+  }
+
+  html[lang="en"] body {
+    font-family: var(--font-sans);
+  }
+
+  html[lang="bn"] body {
+    font-family: var(--font-bn);
+  }
+
+  html[lang="ar"] body {
+    font-family: var(--font-ar);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-editorial {
+    font-family: var(--font-serif-editorial);
+  }
+}
+
+@keyframes ken-burns-slow {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.08) translate3d(-1.2%, -0.8%, 0);
+  }
+}
+
+.hero-ken-burns {
+  animation: ken-burns-slow 12s ease-out forwards;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-ken-burns {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .print-container {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+

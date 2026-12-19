@@ -1,0 +1,6 @@
+{
+  "name": "MadrasaOS",
+  "description": "Multi-tenant SaaS ERP, CMS, and Public Website Platform for Qawmi Madrasas in Bangladesh",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

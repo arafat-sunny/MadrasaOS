@@ -1,0 +1,2993 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check document (non-sensitive ping)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // =========================================================================
+    // Global Primitives & RBAC Helpers
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCompoundId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 200 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isActiveAccount() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        !('status' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true && isActiveAccount();
+    }
+
+    function isPlatformAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'saifuladobesunny@gmail.com' ||
+        exists(/databases/$(database)/documents/platform_admins/$(request.auth.uid))
+      );
+    }
+
+    function membershipPath(tenantId, uid) {
+      return /databases/$(database)/documents/tenant_memberships/$(tenantId + '_' + uid);
+    }
+
+    function isTenantMember(tenantId) {
+      return isVerified() &&
+        isValidId(tenantId) &&
+        exists(membershipPath(tenantId, request.auth.uid)) &&
+        get(membershipPath(tenantId, request.auth.uid)).data.status == 'active' &&
+        exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+        get(/databases/$(database)/documents/tenants/$(tenantId)).data.status != 'suspended';
+    }
+
+    function tenantRole(tenantId) {
+      return get(membershipPath(tenantId, request.auth.uid)).data.roleKey;
+    }
+
+    function isTenantAdmin(tenantId) {
+      return isTenantMember(tenantId) && tenantRole(tenantId) in ['muhtamim', 'madrasa_admin', 'nazim_e_talimat'];
+    }
+
+    function isTenantFinance(tenantId) {
+      return isTenantMember(tenantId) && tenantRole(tenantId) in ['muhtamim', 'madrasa_admin', 'muhasib'];
+    }
+
+    function isTenantStaff(tenantId) {
+      return isTenantMember(tenantId) && tenantRole(tenantId) in ['muhtamim', 'madrasa_admin', 'nazim_e_talimat', 'ustad', 'katib'];
+    }
+
+    function isTenantAcademicStaff(tenantId) {
+      return isTenantMember(tenantId) && tenantRole(tenantId) in ['muhtamim', 'madrasa_admin', 'nazim_e_talimat', 'ustad'];
+    }
+
+    function isTenantCmsEditor(tenantId) {
+      return isTenantMember(tenantId) && tenantRole(tenantId) in ['muhtamim', 'madrasa_admin', 'nazim_e_talimat', 'katib'];
+    }
+
+    function isLinkedPortalStudent(tenantId, studentId) {
+      return isTenantMember(tenantId) &&
+        exists(/databases/$(database)/documents/tenants/$(tenantId)/portal_links/$(request.auth.uid)) &&
+        studentId in get(/databases/$(database)/documents/tenants/$(tenantId)/portal_links/$(request.auth.uid)).data.studentIds;
+    }
+
+    function isTenantActiveAndPublic(tenantId) {
+      return exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+        get(/databases/$(database)/documents/tenants/$(tenantId)).data.isPublic == true &&
+        get(/databases/$(database)/documents/tenants/$(tenantId)).data.status == 'active';
+    }
+
+    function isValidPermissionList(listVal) {
+      return listVal is list && listVal.size() <= 64 && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidStringIdList(listVal) {
+      return listVal is list && listVal.size() <= 100 && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 128));
+    }
+
+    function isValidMapList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function rstr(v, minVal, maxVal) {
+      return v is string && v.size() >= minVal && v.size() <= maxVal;
+    }
+
+    function mstr(v, maxVal) {
+      return v is string && v.size() <= maxVal;
+    }
+
+    function rnum(v, minVal, maxVal) {
+      return v is number && v >= minVal && v <= maxVal;
+    }
+
+    function ostr(d, k, maxVal) {
+      return !(k in d) || (d[k] is string && d[k].size() <= maxVal);
+    }
+
+    function oid(d, k) {
+      return !(k in d) || isValidId(d[k]);
+    }
+
+    function onum(d, k, maxVal) {
+      return !(k in d) || (d[k] is number && d[k] >= 0 && d[k] <= maxVal);
+    }
+
+    function obool(d, k) {
+      return !(k in d) || d[k] is bool;
+    }
+
+    function hasTs(d) {
+      return d.createdAt is timestamp && d.updatedAt is timestamp;
+    }
+
+    function isCreateMeta(docId, tenantId) {
+      return incoming().id == docId && incoming().tenantId == tenantId &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+    }
+
+    function isUpdateMeta() {
+      return incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+    }
+
+    function onlyKeys(keys) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(keys);
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints
+    // =========================================================================
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'preferredLocale', 'isPlatformAdmin', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'phone', 'preferredLocale', 'activeTenantId', 'isPlatformAdmin', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        rstr(data.email, 3, 254) &&
+        rstr(data.displayName, 1, 120) &&
+        ostr(data, 'phone', 30) &&
+        data.preferredLocale in ['bn', 'ar', 'en'] &&
+        ostr(data, 'activeTenantId', 128) &&
+        data.isPlatformAdmin is bool &&
+        (!('status' in data) || data.status in ['active', 'disabled']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        rstr(data.email, 3, 254) &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['id', 'platformName', 'allowSelfRegistration', 'defaultPlan', 'maintenanceMode', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'platformName', 'allowSelfRegistration', 'defaultPlan', 'maintenanceMode', 'supportEmail', 'updatedBy', 'updatedAt']) &&
+        isValidId(data.id) &&
+        rstr(data.platformName, 2, 100) &&
+        data.allowSelfRegistration is bool &&
+        data.defaultPlan in ['free', 'basic', 'standard', 'premium', 'markaz'] &&
+        data.maintenanceMode is bool &&
+        ostr(data, 'supportEmail', 254) &&
+        ostr(data, 'updatedBy', 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTenant(data) {
+      return data.keys().hasAll(['id', 'slug', 'nameEn', 'nameBn', 'nameAr', 'planTier', 'status', 'isPublic', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'slug', 'nameEn', 'nameBn', 'nameAr', 'institutionType', 'motto', 'boardAffiliation',
+          'establishedYear', 'email', 'phone', 'address', 'district', 'upazila', 'logoUrl',
+          'subdomainHost', 'customDomain', 'adminContactName',
+          'primaryColor', 'planTier', 'status', 'isPublic', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        rstr(data.slug, 3, 64) && data.slug.matches('^[a-z0-9\\-]+$') &&
+        rstr(data.nameEn, 2, 160) &&
+        rstr(data.nameBn, 2, 160) &&
+        rstr(data.nameAr, 2, 160) &&
+        (!('institutionType' in data) || data.institutionType in ['qawmi_kitab', 'hifz_noorani', 'mohila_madrasa', 'darul_ifta', 'maktab']) &&
+        ostr(data, 'motto', 240) &&
+        ostr(data, 'boardAffiliation', 160) &&
+        (!('establishedYear' in data) || (data.establishedYear is int && data.establishedYear >= 1800 && data.establishedYear <= 2100)) &&
+        ostr(data, 'email', 254) &&
+        ostr(data, 'phone', 40) &&
+        ostr(data, 'address', 300) &&
+        ostr(data, 'district', 80) &&
+        ostr(data, 'upazila', 80) &&
+        ostr(data, 'logoUrl', 500) &&
+        ostr(data, 'subdomainHost', 120) &&
+        ostr(data, 'customDomain', 160) &&
+        ostr(data, 'adminContactName', 120) &&
+        ostr(data, 'primaryColor', 20) &&
+        data.planTier in ['free', 'basic', 'standard', 'premium', 'markaz'] &&
+        data.status in ['active', 'pending', 'suspended'] &&
+        data.isPublic is bool &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMembership(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'userId', 'userEmail', 'roleKey', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'userId', 'userEmail', 'displayName',
+          'roleKey', 'customRoleId', 'customRoleName', 'permissions',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.userId) &&
+        rstr(data.userEmail, 3, 254) &&
+        ostr(data, 'displayName', 120) &&
+        data.roleKey in ['muhtamim', 'madrasa_admin', 'nazim_e_talimat', 'muhasib', 'ustad', 'katib', 'student', 'guardian'] &&
+        ostr(data, 'customRoleId', 128) &&
+        ostr(data, 'customRoleName', 80) &&
+        (!('permissions' in data) || isValidPermissionList(data.permissions)) &&
+        data.status in ['active', 'invited', 'suspended'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRole(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'key', 'nameEn', 'nameBn', 'nameAr', 'isSystem', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'key', 'baseCategory', 'nameEn', 'nameBn', 'nameAr', 'description', 'permissions', 'isSystem', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.key, 2, 64) &&
+        (!('baseCategory' in data) || data.baseCategory in ['muhtamim', 'madrasa_admin', 'nazim_e_talimat', 'muhasib', 'ustad', 'katib', 'student', 'guardian']) &&
+        rstr(data.nameEn, 2, 80) &&
+        rstr(data.nameBn, 2, 80) &&
+        rstr(data.nameAr, 2, 80) &&
+        ostr(data, 'description', 240) &&
+        (!('permissions' in data) || isValidPermissionList(data.permissions)) &&
+        data.isSystem is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPermission(data) {
+      return data.keys().hasAll(['id', 'key', 'module', 'action', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'key', 'module', 'action', 'description', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        rstr(data.key, 2, 80) &&
+        rstr(data.module, 2, 64) &&
+        data.action in ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage'] &&
+        ostr(data, 'description', 240) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRolePermission(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'roleKey', 'permissionKey', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'roleKey', 'permissionKey', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.roleKey, 2, 64) &&
+        rstr(data.permissionKey, 2, 80) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserRole(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'userId', 'roleKey', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'userId', 'roleKey', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.userId) &&
+        rstr(data.roleKey, 2, 64) &&
+        isValidId(data.assignedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTenantSettings(data) {
+      return data.keys().hasAll(['tenantId', 'academicYear', 'currency', 'timezone', 'defaultPublicLocale', 'admissionsOpen', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'academicYear', 'currency', 'timezone', 'defaultPublicLocale', 'admissionsOpen', 'createdAt', 'updatedAt']) &&
+        isValidId(data.tenantId) &&
+        rstr(data.academicYear, 4, 40) &&
+        data.currency == 'BDT' &&
+        rstr(data.timezone, 3, 64) &&
+        data.defaultPublicLocale in ['bn', 'ar', 'en'] &&
+        data.admissionsOpen is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'actorUid', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'actorUid', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.actorUid) &&
+        rstr(data.actorEmail, 3, 254) &&
+        rstr(data.action, 2, 80) &&
+        rstr(data.entityType, 2, 64) &&
+        rstr(data.entityId, 1, 128) &&
+        rstr(data.summary, 2, 300) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDepartment(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'nameEn', 'nameBn', 'nameAr', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'nameEn', 'nameBn', 'nameAr', 'description', 'headTeacher', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.nameEn, 2, 120) &&
+        rstr(data.nameBn, 2, 120) &&
+        rstr(data.nameAr, 2, 120) &&
+        ostr(data, 'description', 400) &&
+        ostr(data, 'headTeacher', 120) &&
+        obool(data, 'isActive') &&
+        (!('sortOrder' in data) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJamatClass(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'departmentId', 'nameEn', 'nameBn', 'nameAr', 'capacity', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'departmentId', 'nameEn', 'nameBn', 'nameAr', 'capacity', 'isActive', 'sortOrder', 'classTeacherId', 'classTeacherName', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.departmentId) &&
+        rstr(data.nameEn, 2, 120) &&
+        rstr(data.nameBn, 2, 120) &&
+        rstr(data.nameAr, 2, 120) &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 5000 &&
+        obool(data, 'isActive') &&
+        (!('sortOrder' in data) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000)) &&
+        ostr(data, 'classTeacherId', 128) &&
+        ostr(data, 'classTeacherName', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'admissionNo', 'fullName', 'guardianName', 'departmentName', 'jamatName', 'residentialType', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'studentCode', 'admissionNo', 'fullName', 'nameBn', 'nameAr',
+          'fatherName', 'motherName', 'guardianName', 'guardianRelation', 'guardianPhone',
+          'dateOfBirth', 'gender', 'presentAddress', 'permanentAddress', 'contactNumber',
+          'emergencyContact', 'previousInstitution', 'admissionDate',
+          'academicYearId', 'academicYearName', 'departmentId', 'departmentName',
+          'classId', 'jamatName', 'sectionId', 'sectionName', 'residentialType',
+          'photoUrl', 'documents', 'remarks', 'academicHistory', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        ostr(data, 'studentCode', 40) &&
+        rstr(data.admissionNo, 2, 40) &&
+        rstr(data.fullName, 2, 120) &&
+        ostr(data, 'nameBn', 120) &&
+        ostr(data, 'nameAr', 120) &&
+        ostr(data, 'fatherName', 120) &&
+        ostr(data, 'motherName', 120) &&
+        rstr(data.guardianName, 2, 120) &&
+        ostr(data, 'guardianRelation', 60) &&
+        ostr(data, 'guardianPhone', 30) &&
+        ostr(data, 'dateOfBirth', 30) &&
+        (!('gender' in data) || data.gender in ['male', 'female']) &&
+        ostr(data, 'presentAddress', 300) &&
+        ostr(data, 'permanentAddress', 300) &&
+        ostr(data, 'contactNumber', 30) &&
+        ostr(data, 'emergencyContact', 30) &&
+        ostr(data, 'previousInstitution', 160) &&
+        ostr(data, 'admissionDate', 30) &&
+        ostr(data, 'academicYearId', 128) &&
+        ostr(data, 'academicYearName', 60) &&
+        ostr(data, 'departmentId', 128) &&
+        rstr(data.departmentName, 2, 80) &&
+        ostr(data, 'classId', 128) &&
+        rstr(data.jamatName, 2, 80) &&
+        ostr(data, 'sectionId', 128) &&
+        ostr(data, 'sectionName', 60) &&
+        data.residentialType in ['residential', 'non_residential', 'lillah'] &&
+        ostr(data, 'photoUrl', 500) &&
+        (!('documents' in data) || isValidMapList(data.documents, 20)) &&
+        ostr(data, 'remarks', 1000) &&
+        (!('academicHistory' in data) || isValidMapList(data.academicHistory, 30)) &&
+        data.status in ['active', 'leave', 'transferred', 'graduated', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeacher(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'employeeCode', 'fullName', 'designation', 'departmentName', 'monthlySalaryBdt', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'employeeCode', 'fullName', 'staffType', 'photoUrl',
+          'designation', 'departmentName', 'qualification', 'phone', 'email', 'address',
+          'joiningDate', 'assignedClassIds', 'assignedSubjectIds', 'monthlySalaryBdt', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.employeeCode, 2, 40) &&
+        rstr(data.fullName, 2, 120) &&
+        (!('staffType' in data) || data.staffType in ['teacher', 'staff']) &&
+        ostr(data, 'photoUrl', 500) &&
+        rstr(data.designation, 2, 80) &&
+        rstr(data.departmentName, 2, 80) &&
+        ostr(data, 'qualification', 120) &&
+        ostr(data, 'phone', 30) &&
+        ostr(data, 'email', 254) &&
+        ostr(data, 'address', 300) &&
+        ostr(data, 'joiningDate', 30) &&
+        (!('assignedClassIds' in data) || isValidStringIdList(data.assignedClassIds)) &&
+        (!('assignedSubjectIds' in data) || isValidStringIdList(data.assignedSubjectIds)) &&
+        data.monthlySalaryBdt is int && data.monthlySalaryBdt >= 0 && data.monthlySalaryBdt <= 1000000 &&
+        data.status in ['active', 'on_leave', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'date', 'jamatName', 'presentCount', 'absentCount', 'leaveCount', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'date', 'jamatName', 'presentCount', 'absentCount', 'leaveCount', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.date, 8, 20) &&
+        rstr(data.jamatName, 2, 80) &&
+        data.presentCount is int && data.presentCount >= 0 && data.presentCount <= 5000 &&
+        data.absentCount is int && data.absentCount >= 0 && data.absentCount <= 5000 &&
+        data.leaveCount is int && data.leaveCount >= 0 && data.leaveCount <= 5000 &&
+        isValidId(data.recordedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExam(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'termName', 'jamatName', 'subjectName', 'studentName', 'marksObtained', 'totalMarks', 'gradeLabel', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'termName', 'jamatName', 'subjectName', 'studentName', 'marksObtained', 'totalMarks', 'gradeLabel', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.termName, 2, 120) &&
+        rstr(data.jamatName, 2, 80) &&
+        rstr(data.subjectName, 2, 80) &&
+        rstr(data.studentName, 2, 120) &&
+        data.marksObtained is int && data.marksObtained >= 0 && data.marksObtained <= 1000 &&
+        data.totalMarks is int && data.totalMarks >= 1 && data.totalMarks <= 1000 &&
+        rstr(data.gradeLabel, 1, 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFinance(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'voucherNo', 'txType', 'category', 'amountBdt', 'txDate', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'voucherNo', 'txType', 'category', 'description',
+          'amountBdt', 'approvalStatus', 'approvedBy', 'paymentMethod', 'accountId', 'accountName',
+          'attachmentUrl', 'attachmentName', 'studentId', 'studentName',
+          'isReversed', 'reversalOfTxId', 'reversedByTxId', 'reversalReason',
+          'txDate', 'recordedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.voucherNo, 2, 40) &&
+        data.txType in ['income', 'expense'] &&
+        rstr(data.category, 2, 80) &&
+        ostr(data, 'description', 240) &&
+        (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved', 'rejected']) &&
+        ostr(data, 'approvedBy', 128) &&
+        (!('paymentMethod' in data) || data.paymentMethod in ['cash', 'bank', 'mfs', 'cheque']) &&
+        ostr(data, 'accountId', 128) &&
+        ostr(data, 'accountName', 120) &&
+        ostr(data, 'attachmentUrl', 500) &&
+        ostr(data, 'attachmentName', 160) &&
+        ostr(data, 'studentId', 128) &&
+        ostr(data, 'studentName', 120) &&
+        obool(data, 'isReversed') &&
+        ostr(data, 'reversalOfTxId', 128) &&
+        ostr(data, 'reversedByTxId', 128) &&
+        ostr(data, 'reversalReason', 240) &&
+        data.amountBdt is int && data.amountBdt >= 0 && data.amountBdt <= 100000000 &&
+        rstr(data.txDate, 8, 20) &&
+        isValidId(data.recordedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCmsPost(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'postType', 'title', 'summary', 'isPublished', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'postType', 'title', 'summary', 'eventDate', 'isPublished', 'authorUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        data.postType in ['notice', 'news', 'event', 'academic'] &&
+        rstr(data.title, 2, 180) &&
+        rstr(data.summary, 2, 1200) &&
+        ostr(data, 'eventDate', 30) &&
+        data.isPublished is bool &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'senderName', 'phone', 'subject', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'senderName', 'phone', 'subject', 'message', 'status', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.senderName, 2, 120) &&
+        rstr(data.phone, 5, 30) &&
+        rstr(data.subject, 2, 140) &&
+        rstr(data.message, 4, 1000) &&
+        data.status in ['new', 'reviewed'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWebsiteTemplate(data) {
+      return data.keys().hasAll(['id', 'nameEn', 'nameBn', 'nameAr', 'defaultPrimaryColor', 'defaultSecondaryColor', 'defaultHeaderStyle', 'previewImageUrl']) &&
+        data.keys().hasOnly(['id', 'nameEn', 'nameBn', 'nameAr', 'descriptionEn', 'descriptionBn', 'descriptionAr', 'defaultPrimaryColor', 'defaultSecondaryColor', 'defaultHeaderStyle', 'previewImageUrl']) &&
+        data.id in ['traditional_islamic', 'modern_institutional', 'minimal_clean'] &&
+        rstr(data.nameEn, 2, 120) &&
+        rstr(data.nameBn, 2, 120) &&
+        rstr(data.nameAr, 2, 120) &&
+        ostr(data, 'descriptionEn', 400) &&
+        ostr(data, 'descriptionBn', 400) &&
+        ostr(data, 'descriptionAr', 400) &&
+        mstr(data.defaultPrimaryColor, 20) &&
+        mstr(data.defaultSecondaryColor, 20) &&
+        data.defaultHeaderStyle in ['classic', 'centered', 'minimal'] &&
+        mstr(data.previewImageUrl, 500);
+    }
+
+    function isValidWebsiteSettings(data) {
+      return data.keys().hasAll(['tenantId', 'templateId', 'siteTitleEn', 'siteTitleBn', 'siteTitleAr', 'primaryColor', 'secondaryColor', 'headerStyle', 'enabledLanguages', 'defaultLanguage', 'publishingMode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'tenantId', 'templateId', 'siteTitleEn', 'siteTitleBn', 'siteTitleAr',
+          'taglineEn', 'taglineBn', 'taglineAr', 'logoUrl', 'faviconUrl',
+          'primaryColor', 'secondaryColor', 'headerStyle',
+          'footerTextEn', 'footerTextBn', 'footerTextAr',
+          'contactPhone', 'contactEmail', 'contactAddress',
+          'socialFacebook', 'socialYoutube', 'socialWhatsapp', 'socialWebsite',
+          'enabledLanguages', 'defaultLanguage',
+          'featuredHeroImage', 'featuredAboutImage',
+          'principalName', 'principalTitle', 'principalMessageEn', 'principalMessageBn', 'principalMessageAr',
+          'facultyProfiles', 'publishingMode', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.tenantId) &&
+        data.templateId in ['traditional_islamic', 'modern_institutional', 'minimal_clean'] &&
+        rstr(data.siteTitleEn, 2, 160) &&
+        rstr(data.siteTitleBn, 2, 160) &&
+        rstr(data.siteTitleAr, 2, 160) &&
+        ostr(data, 'taglineEn', 240) &&
+        ostr(data, 'taglineBn', 240) &&
+        ostr(data, 'taglineAr', 240) &&
+        ostr(data, 'logoUrl', 500) &&
+        ostr(data, 'faviconUrl', 500) &&
+        rstr(data.primaryColor, 3, 20) &&
+        rstr(data.secondaryColor, 3, 20) &&
+        data.headerStyle in ['classic', 'centered', 'minimal'] &&
+        ostr(data, 'footerTextEn', 300) &&
+        ostr(data, 'footerTextBn', 300) &&
+        ostr(data, 'footerTextAr', 300) &&
+        ostr(data, 'contactPhone', 40) &&
+        ostr(data, 'contactEmail', 254) &&
+        ostr(data, 'contactAddress', 300) &&
+        ostr(data, 'socialFacebook', 300) &&
+        ostr(data, 'socialYoutube', 300) &&
+        ostr(data, 'socialWhatsapp', 60) &&
+        ostr(data, 'socialWebsite', 300) &&
+        data.enabledLanguages is list && data.enabledLanguages.size() >= 1 && data.enabledLanguages.size() <= 3 &&
+        data.enabledLanguages[0] in ['bn', 'ar', 'en'] &&
+        data.defaultLanguage in ['bn', 'ar', 'en'] &&
+        ostr(data, 'featuredHeroImage', 500) &&
+        ostr(data, 'featuredAboutImage', 500) &&
+        ostr(data, 'principalName', 120) &&
+        ostr(data, 'principalTitle', 120) &&
+        ostr(data, 'principalMessageEn', 2000) &&
+        ostr(data, 'principalMessageBn', 2000) &&
+        ostr(data, 'principalMessageAr', 2000) &&
+        (!('facultyProfiles' in data) || (data.facultyProfiles is list && data.facultyProfiles.size() <= 100)) &&
+        data.publishingMode in ['draft', 'published'] &&
+        ostr(data, 'updatedBy', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsitePage(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'slug', 'titleEn', 'titleBn', 'titleAr', 'status', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'slug', 'titleEn', 'titleBn', 'titleAr',
+          'contentEn', 'contentBn', 'contentAr', 'featuredImage',
+          'seoTitle', 'seoDescription', 'status', 'authorUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.slug, 2, 80) && data.slug.matches('^[a-z0-9\\-]+$') &&
+        rstr(data.titleEn, 2, 180) &&
+        rstr(data.titleBn, 2, 180) &&
+        rstr(data.titleAr, 2, 180) &&
+        ostr(data, 'contentEn', 12000) &&
+        ostr(data, 'contentBn', 12000) &&
+        ostr(data, 'contentAr', 12000) &&
+        ostr(data, 'featuredImage', 500) &&
+        ostr(data, 'seoTitle', 120) &&
+        ostr(data, 'seoDescription', 300) &&
+        data.status in ['draft', 'published', 'archived'] &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsiteSection(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'sectionType', 'titleEn', 'titleBn', 'titleAr', 'sortOrder', 'enabled', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'sectionType', 'titleEn', 'titleBn', 'titleAr',
+          'subtitleEn', 'subtitleBn', 'subtitleAr', 'bodyEn', 'bodyBn', 'bodyAr',
+          'imageUrl', 'ctaLabelEn', 'ctaLabelBn', 'ctaLabelAr', 'ctaHref',
+          'sortOrder', 'enabled', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        data.sectionType in ['hero', 'about', 'principal_message', 'departments', 'programs', 'teachers', 'notices', 'news_events', 'gallery', 'admissions', 'contact'] &&
+        rstr(data.titleEn, 1, 180) &&
+        rstr(data.titleBn, 1, 180) &&
+        rstr(data.titleAr, 1, 180) &&
+        ostr(data, 'subtitleEn', 400) &&
+        ostr(data, 'subtitleBn', 400) &&
+        ostr(data, 'subtitleAr', 400) &&
+        ostr(data, 'bodyEn', 4000) &&
+        ostr(data, 'bodyBn', 4000) &&
+        ostr(data, 'bodyAr', 4000) &&
+        ostr(data, 'imageUrl', 500) &&
+        ostr(data, 'ctaLabelEn', 80) &&
+        ostr(data, 'ctaLabelBn', 80) &&
+        ostr(data, 'ctaLabelAr', 80) &&
+        ostr(data, 'ctaHref', 200) &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+        data.enabled is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsiteNavItem(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'labelEn', 'labelBn', 'labelAr', 'targetType', 'targetValue', 'sortOrder', 'visible', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'labelEn', 'labelBn', 'labelAr',
+          'targetType', 'targetValue', 'sortOrder', 'visible', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.labelEn, 1, 60) &&
+        rstr(data.labelBn, 1, 60) &&
+        rstr(data.labelAr, 1, 60) &&
+        data.targetType in ['builtin', 'page', 'external'] &&
+        rstr(data.targetValue, 1, 300) &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+        data.visible is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsiteNotice(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'titleEn', 'titleBn', 'titleAr', 'publishDate', 'isPinned', 'status', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'titleEn', 'titleBn', 'titleAr',
+          'bodyEn', 'bodyBn', 'bodyAr', 'publishDate', 'expiryDate',
+          'isPinned', 'attachmentUrl', 'attachmentName', 'status', 'authorUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.titleEn, 2, 180) &&
+        rstr(data.titleBn, 2, 180) &&
+        rstr(data.titleAr, 2, 180) &&
+        ostr(data, 'bodyEn', 4000) &&
+        ostr(data, 'bodyBn', 4000) &&
+        ostr(data, 'bodyAr', 4000) &&
+        rstr(data.publishDate, 8, 30) &&
+        ostr(data, 'expiryDate', 30) &&
+        data.isPinned is bool &&
+        ostr(data, 'attachmentUrl', 500) &&
+        ostr(data, 'attachmentName', 160) &&
+        data.status in ['draft', 'published'] &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsiteNews(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'titleEn', 'titleBn', 'titleAr', 'publishDate', 'status', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'titleEn', 'titleBn', 'titleAr',
+          'summaryEn', 'summaryBn', 'summaryAr', 'bodyEn', 'bodyBn', 'bodyAr',
+          'imageUrl', 'publishDate', 'scheduledAt', 'status', 'authorUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.titleEn, 2, 180) &&
+        rstr(data.titleBn, 2, 180) &&
+        rstr(data.titleAr, 2, 180) &&
+        ostr(data, 'summaryEn', 500) &&
+        ostr(data, 'summaryBn', 500) &&
+        ostr(data, 'summaryAr', 500) &&
+        ostr(data, 'bodyEn', 8000) &&
+        ostr(data, 'bodyBn', 8000) &&
+        ostr(data, 'bodyAr', 8000) &&
+        ostr(data, 'imageUrl', 500) &&
+        rstr(data.publishDate, 8, 30) &&
+        ostr(data, 'scheduledAt', 40) &&
+        data.status in ['draft', 'published'] &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsiteEvent(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'titleEn', 'titleBn', 'titleAr', 'eventDate', 'venue', 'status', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'titleEn', 'titleBn', 'titleAr',
+          'descriptionEn', 'descriptionBn', 'descriptionAr',
+          'eventDate', 'venue', 'imageUrl', 'status', 'authorUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.titleEn, 2, 180) &&
+        rstr(data.titleBn, 2, 180) &&
+        rstr(data.titleAr, 2, 180) &&
+        ostr(data, 'descriptionEn', 4000) &&
+        ostr(data, 'descriptionBn', 4000) &&
+        ostr(data, 'descriptionAr', 4000) &&
+        rstr(data.eventDate, 8, 40) &&
+        rstr(data.venue, 2, 200) &&
+        ostr(data, 'imageUrl', 500) &&
+        data.status in ['draft', 'published'] &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsiteMedia(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'fileName', 'fileType', 'mimeType', 'sizeBytes', 'url', 'accessScope', 'uploadedBy', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'fileName', 'fileType', 'mimeType', 'sizeBytes',
+          'url', 'storagePath', 'altText', 'accessScope', 'uploadedBy', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.fileName, 1, 180) &&
+        data.fileType in ['image', 'pdf'] &&
+        rstr(data.mimeType, 3, 120) &&
+        data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 10485760 &&
+        rstr(data.url, 5, 1000) &&
+        ostr(data, 'storagePath', 400) &&
+        ostr(data, 'altText', 200) &&
+        data.accessScope in ['public', 'private'] &&
+        isValidId(data.uploadedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWebsiteGallery(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'titleEn', 'titleBn', 'titleAr', 'category', 'imageUrl', 'status', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'titleEn', 'titleBn', 'titleAr',
+          'captionEn', 'captionBn', 'captionAr', 'category',
+          'imageUrl', 'status', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.titleEn, 2, 160) &&
+        rstr(data.titleBn, 2, 160) &&
+        rstr(data.titleAr, 2, 160) &&
+        ostr(data, 'captionEn', 300) &&
+        ostr(data, 'captionBn', 300) &&
+        ostr(data, 'captionAr', 300) &&
+        rstr(data.category, 2, 80) &&
+        rstr(data.imageUrl, 5, 1000) &&
+        data.status in ['draft', 'published'] &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsiteTranslation(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'key', 'en', 'bn', 'ar', 'approvedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'key', 'en', 'bn', 'ar', 'approvedBy', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.key, 2, 80) &&
+        mstr(data.en, 1000) &&
+        mstr(data.bn, 1000) &&
+        mstr(data.ar, 1000) &&
+        isValidId(data.approvedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Stage 4 ERP Entity Validation Blueprints
+    // =========================================================================
+    function isValidAcademicYear(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'name', 'startDate', 'endDate', 'isCurrent', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'name', 'hijriRange', 'startDate', 'endDate', 'isCurrent', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.name, 2, 80) &&
+        ostr(data, 'hijriRange', 80) &&
+        rstr(data.startDate, 8, 30) &&
+        rstr(data.endDate, 8, 30) &&
+        data.isCurrent is bool &&
+        data.isActive is bool &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAcademicTerm(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'academicYearId', 'nameEn', 'nameBn', 'nameAr', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'academicYearId', 'nameEn', 'nameBn', 'nameAr', 'startDate', 'endDate', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.academicYearId) &&
+        rstr(data.nameEn, 2, 120) &&
+        rstr(data.nameBn, 2, 120) &&
+        rstr(data.nameAr, 2, 120) &&
+        ostr(data, 'startDate', 30) &&
+        ostr(data, 'endDate', 30) &&
+        data.isActive is bool &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAcademicSection(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'classId', 'name', 'capacity', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'classId', 'name', 'roomNo', 'capacity', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.classId) &&
+        rstr(data.name, 1, 80) &&
+        ostr(data, 'roomNo', 40) &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 1000 &&
+        data.isActive is bool &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubject(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'code', 'nameEn', 'nameBn', 'nameAr', 'subjectType', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'code', 'nameEn', 'nameBn', 'nameAr', 'subjectType', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.code, 1, 30) &&
+        rstr(data.nameEn, 2, 140) &&
+        rstr(data.nameBn, 2, 140) &&
+        rstr(data.nameAr, 2, 140) &&
+        data.subjectType in ['kitab', 'hifz', 'tajweed', 'arabic', 'general'] &&
+        data.isActive is bool &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClassSubject(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'academicYearId', 'classId', 'subjectId', 'fullMarks', 'passMarks', 'sortOrder', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'academicYearId', 'classId', 'subjectId', 'teacherId', 'fullMarks', 'passMarks', 'sortOrder', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidCompoundId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.academicYearId) &&
+        isValidId(data.classId) &&
+        isValidId(data.subjectId) &&
+        ostr(data, 'teacherId', 128) &&
+        data.fullMarks is int && data.fullMarks >= 1 && data.fullMarks <= 1000 &&
+        data.passMarks is int && data.passMarks >= 0 && data.passMarks <= data.fullMarks &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyllabus(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'academicYearId', 'classId', 'subjectId', 'kitabName', 'chaptersSummary', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'academicYearId', 'classId', 'subjectId', 'termId', 'kitabName', 'chaptersSummary', 'notes', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.academicYearId) &&
+        isValidId(data.classId) &&
+        isValidId(data.subjectId) &&
+        ostr(data, 'termId', 128) &&
+        rstr(data.kitabName, 2, 200) &&
+        rstr(data.chaptersSummary, 2, 4000) &&
+        ostr(data, 'notes', 1000) &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudentAttendance(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'date', 'classId', 'jamatName', 'studentId', 'studentName', 'admissionNo', 'status', 'markedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'date', 'academicYearId', 'classId', 'jamatName', 'sectionId', 'sectionName', 'studentId', 'studentName', 'admissionNo', 'status', 'remarks', 'markedBy', 'correctedBy', 'createdAt', 'updatedAt']) &&
+        isValidCompoundId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.date, 8, 20) &&
+        ostr(data, 'academicYearId', 128) &&
+        isValidId(data.classId) &&
+        rstr(data.jamatName, 1, 120) &&
+        ostr(data, 'sectionId', 128) &&
+        ostr(data, 'sectionName', 80) &&
+        isValidId(data.studentId) &&
+        rstr(data.studentName, 1, 120) &&
+        rstr(data.admissionNo, 1, 40) &&
+        data.status in ['present', 'absent', 'late', 'leave'] &&
+        ostr(data, 'remarks', 300) &&
+        isValidId(data.markedBy) &&
+        ostr(data, 'correctedBy', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffAttendance(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'date', 'teacherId', 'employeeCode', 'staffName', 'designation', 'status', 'markedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'date', 'teacherId', 'employeeCode', 'staffName', 'designation', 'status', 'checkInTime', 'remarks', 'markedBy', 'createdAt', 'updatedAt']) &&
+        isValidCompoundId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.date, 8, 20) &&
+        isValidId(data.teacherId) &&
+        rstr(data.employeeCode, 1, 40) &&
+        rstr(data.staffName, 1, 120) &&
+        rstr(data.designation, 1, 80) &&
+        data.status in ['present', 'absent', 'late', 'leave'] &&
+        ostr(data, 'checkInTime', 20) &&
+        ostr(data, 'remarks', 300) &&
+        isValidId(data.markedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGradingScale(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'name', 'systemType', 'bands', 'isDefault', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'name', 'systemType', 'bands', 'isDefault', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.name, 2, 120) &&
+        data.systemType in ['qawmi_taqdir', 'gpa_standard', 'marks_only'] &&
+        isValidMapList(data.bands, 20) &&
+        data.isDefault is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExamination(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'name', 'academicYearId', 'academicYearName', 'termName', 'classId', 'jamatName', 'examDate', 'gradingScaleId', 'subjects', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'name', 'academicYearId', 'academicYearName', 'termId', 'termName', 'classId', 'jamatName', 'examDate', 'gradingScaleId', 'subjects', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.name, 2, 160) &&
+        isValidId(data.academicYearId) &&
+        rstr(data.academicYearName, 1, 80) &&
+        ostr(data, 'termId', 128) &&
+        rstr(data.termName, 1, 120) &&
+        isValidId(data.classId) &&
+        rstr(data.jamatName, 1, 120) &&
+        rstr(data.examDate, 8, 30) &&
+        isValidId(data.gradingScaleId) &&
+        isValidMapList(data.subjects, 40) &&
+        data.status in ['scheduled', 'marks_entry', 'published'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExamMarkEntry(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'examId', 'studentId', 'studentName', 'admissionNo', 'classId', 'subjectId', 'subjectName', 'marksObtained', 'fullMarks', 'passMarks', 'isAbsent', 'gradeLabel', 'passed', 'enteredBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'examId', 'studentId', 'studentName', 'admissionNo', 'classId', 'subjectId', 'subjectName', 'marksObtained', 'fullMarks', 'passMarks', 'isAbsent', 'gradeLabel', 'passed', 'remarks', 'enteredBy', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidCompoundId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.examId) &&
+        isValidId(data.studentId) &&
+        rstr(data.studentName, 1, 120) &&
+        rstr(data.admissionNo, 1, 40) &&
+        isValidId(data.classId) &&
+        isValidId(data.subjectId) &&
+        rstr(data.subjectName, 1, 140) &&
+        (data.marksObtained is int || data.marksObtained is float) && data.marksObtained >= 0 && data.marksObtained <= 1000 &&
+        data.fullMarks is int && data.fullMarks >= 1 && data.fullMarks <= 1000 &&
+        data.marksObtained <= data.fullMarks &&
+        data.passMarks is int && data.passMarks >= 0 && data.passMarks <= data.fullMarks &&
+        data.isAbsent is bool &&
+        rstr(data.gradeLabel, 1, 40) &&
+        data.passed is bool &&
+        ostr(data, 'remarks', 300) &&
+        isValidId(data.enteredBy) &&
+        ostr(data, 'updatedBy', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClassRoutineSlot(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'classId', 'jamatName', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'dayOfWeek', 'startTime', 'endTime', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'academicYearId', 'classId', 'jamatName', 'sectionId', 'sectionName', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'dayOfWeek', 'startTime', 'endTime', 'roomNo', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        ostr(data, 'academicYearId', 128) &&
+        isValidId(data.classId) &&
+        rstr(data.jamatName, 1, 120) &&
+        ostr(data, 'sectionId', 128) &&
+        ostr(data, 'sectionName', 80) &&
+        isValidId(data.subjectId) &&
+        rstr(data.subjectName, 1, 140) &&
+        isValidId(data.teacherId) &&
+        rstr(data.teacherName, 1, 120) &&
+        data.dayOfWeek in ['saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday'] &&
+        rstr(data.startTime, 4, 10) &&
+        rstr(data.endTime, 4, 10) &&
+        ostr(data, 'roomNo', 40) &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAcademicCalendarEvent(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'title', 'category', 'startDate', 'isPublic', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'title', 'category', 'startDate', 'endDate', 'description', 'isPublic', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.title, 2, 180) &&
+        data.category in ['academic', 'exam', 'holiday', 'admission', 'institutional'] &&
+        rstr(data.startDate, 8, 30) &&
+        ostr(data, 'endDate', 30) &&
+        ostr(data, 'description', 1000) &&
+        data.isPublic is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdmissionApplication(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'applicationNo', 'applicantNameEn', 'fatherName', 'guardianName', 'guardianPhone', 'gender', 'desiredDepartmentName', 'desiredJamatName', 'residentialType', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'applicationNo', 'applicantNameEn', 'applicantNameBn', 'applicantNameAr',
+          'fatherName', 'motherName', 'guardianName', 'guardianPhone', 'dateOfBirth', 'gender',
+          'presentAddress', 'permanentAddress', 'emergencyContact', 'previousInstitution',
+          'desiredAcademicYearId', 'desiredDepartmentId', 'desiredDepartmentName',
+          'desiredClassId', 'desiredJamatName', 'residentialType', 'notes',
+          'status', 'reviewedBy', 'reviewedAt', 'convertedStudentId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.applicationNo, 2, 40) &&
+        rstr(data.applicantNameEn, 2, 120) &&
+        ostr(data, 'applicantNameBn', 120) &&
+        ostr(data, 'applicantNameAr', 120) &&
+        rstr(data.fatherName, 2, 120) &&
+        ostr(data, 'motherName', 120) &&
+        rstr(data.guardianName, 2, 120) &&
+        rstr(data.guardianPhone, 5, 30) &&
+        ostr(data, 'dateOfBirth', 30) &&
+        data.gender in ['male', 'female'] &&
+        ostr(data, 'presentAddress', 300) &&
+        ostr(data, 'permanentAddress', 300) &&
+        ostr(data, 'emergencyContact', 30) &&
+        ostr(data, 'previousInstitution', 160) &&
+        ostr(data, 'desiredAcademicYearId', 128) &&
+        ostr(data, 'desiredDepartmentId', 128) &&
+        rstr(data.desiredDepartmentName, 2, 80) &&
+        ostr(data, 'desiredClassId', 128) &&
+        rstr(data.desiredJamatName, 2, 80) &&
+        data.residentialType in ['residential', 'non_residential', 'lillah'] &&
+        ostr(data, 'notes', 1000) &&
+        data.status in ['pending', 'under_review', 'approved', 'rejected'] &&
+        ostr(data, 'reviewedBy', 128) &&
+        ostr(data, 'reviewedAt', 40) &&
+        ostr(data, 'convertedStudentId', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Stage 5 Financial, Payroll, Notification & Subscription Blueprints
+    // =========================================================================
+    function isValidFinanceCategory(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'txType', 'nameEn', 'isDefault', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'txType', 'nameEn', 'nameBn', 'isDefault', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        data.txType in ['income', 'expense'] &&
+        rstr(data.nameEn, 2, 80) &&
+        ostr(data, 'nameBn', 80) &&
+        data.isDefault is bool &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFinanceAccount(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'name', 'accountType', 'openingBalanceBdt', 'currentBalanceBdt', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'name', 'accountType', 'providerName', 'accountNumber', 'openingBalanceBdt', 'currentBalanceBdt', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.name, 2, 120) &&
+        data.accountType in ['cash', 'bank', 'mfs'] &&
+        ostr(data, 'providerName', 100) &&
+        ostr(data, 'accountNumber', 60) &&
+        data.openingBalanceBdt is int && data.openingBalanceBdt >= 0 && data.openingBalanceBdt <= 1000000000 &&
+        data.currentBalanceBdt is int && data.currentBalanceBdt >= -100000000 && data.currentBalanceBdt <= 1000000000 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFinanceTransfer(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'transferNo', 'fromAccountId', 'fromAccountName', 'toAccountId', 'toAccountName', 'amountBdt', 'transferDate', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'transferNo', 'fromAccountId', 'fromAccountName', 'toAccountId', 'toAccountName', 'amountBdt', 'transferDate', 'notes', 'recordedBy', 'isReversed', 'reversalReason', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.transferNo, 2, 40) &&
+        isValidId(data.fromAccountId) &&
+        rstr(data.fromAccountName, 1, 120) &&
+        isValidId(data.toAccountId) &&
+        data.fromAccountId != data.toAccountId &&
+        rstr(data.toAccountName, 1, 120) &&
+        data.amountBdt is int && data.amountBdt > 0 && data.amountBdt <= 100000000 &&
+        rstr(data.transferDate, 8, 20) &&
+        ostr(data, 'notes', 240) &&
+        isValidId(data.recordedBy) &&
+        obool(data, 'isReversed') &&
+        ostr(data, 'reversalReason', 240) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFeeStructure(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'name', 'feeType', 'amountBdt', 'frequency', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'name', 'feeType', 'academicYearId', 'classId', 'jamatName', 'residentialType', 'amountBdt', 'frequency', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.name, 2, 120) &&
+        data.feeType in ['admission', 'monthly', 'exam', 'hostel', 'other'] &&
+        ostr(data, 'academicYearId', 128) &&
+        ostr(data, 'classId', 128) &&
+        ostr(data, 'jamatName', 80) &&
+        (!('residentialType' in data) || data.residentialType in ['all', 'residential', 'non_residential', 'lillah']) &&
+        data.amountBdt is int && data.amountBdt >= 0 && data.amountBdt <= 1000000 &&
+        data.frequency in ['one_time', 'monthly', 'per_exam'] &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudentFeeInvoice(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'invoiceNo', 'studentId', 'studentName', 'admissionNo', 'jamatName', 'feeName', 'feeType', 'dueDate', 'amountDueBdt', 'paidAmountBdt', 'balanceDueBdt', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'invoiceNo', 'studentId', 'studentName', 'admissionNo', 'classId', 'jamatName', 'feeStructureId', 'feeName', 'feeType', 'billingMonth', 'dueDate', 'amountDueBdt', 'paidAmountBdt', 'balanceDueBdt', 'status', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.invoiceNo, 2, 40) &&
+        isValidId(data.studentId) &&
+        rstr(data.studentName, 1, 120) &&
+        rstr(data.admissionNo, 1, 40) &&
+        ostr(data, 'classId', 128) &&
+        rstr(data.jamatName, 1, 80) &&
+        ostr(data, 'feeStructureId', 128) &&
+        rstr(data.feeName, 2, 120) &&
+        data.feeType in ['admission', 'monthly', 'exam', 'hostel', 'other'] &&
+        ostr(data, 'billingMonth', 20) &&
+        rstr(data.dueDate, 8, 20) &&
+        data.amountDueBdt is int && data.amountDueBdt >= 0 && data.amountDueBdt <= 10000000 &&
+        data.paidAmountBdt is int && data.paidAmountBdt >= 0 && data.paidAmountBdt <= data.amountDueBdt &&
+        data.balanceDueBdt is int && data.balanceDueBdt >= 0 && data.balanceDueBdt <= data.amountDueBdt &&
+        data.status in ['unpaid', 'partial', 'paid', 'waived'] &&
+        ostr(data, 'notes', 240) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFeePayment(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'receiptNo', 'invoiceId', 'studentId', 'studentName', 'admissionNo', 'jamatName', 'feeName', 'amountBdt', 'paymentMethod', 'paymentDate', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'receiptNo', 'invoiceId', 'studentId', 'studentName', 'admissionNo', 'jamatName', 'feeName', 'amountBdt', 'paymentMethod', 'accountId', 'accountName', 'paymentDate', 'financeTxId', 'notes', 'recordedBy', 'isReversed', 'reversalReason', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.receiptNo, 2, 40) &&
+        isValidId(data.invoiceId) &&
+        isValidId(data.studentId) &&
+        rstr(data.studentName, 1, 120) &&
+        rstr(data.admissionNo, 1, 40) &&
+        rstr(data.jamatName, 1, 80) &&
+        rstr(data.feeName, 1, 120) &&
+        data.amountBdt is int && data.amountBdt > 0 && data.amountBdt <= 10000000 &&
+        data.paymentMethod in ['cash', 'bank', 'mfs', 'cheque'] &&
+        ostr(data, 'accountId', 128) &&
+        ostr(data, 'accountName', 120) &&
+        rstr(data.paymentDate, 8, 20) &&
+        ostr(data, 'financeTxId', 128) &&
+        ostr(data, 'notes', 240) &&
+        isValidId(data.recordedBy) &&
+        obool(data, 'isReversed') &&
+        ostr(data, 'reversalReason', 240) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDonationRecord(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'receiptNo', 'donorName', 'isAnonymous', 'category', 'amountBdt', 'paymentMethod', 'donationDate', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'receiptNo', 'donorName', 'donorPhone', 'donorAddress', 'isAnonymous', 'category', 'amountBdt', 'paymentMethod', 'accountId', 'accountName', 'donationDate', 'notes', 'financeTxId', 'recordedBy', 'isReversed', 'reversalReason', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.receiptNo, 2, 40) &&
+        rstr(data.donorName, 1, 120) &&
+        ostr(data, 'donorPhone', 30) &&
+        ostr(data, 'donorAddress', 240) &&
+        data.isAnonymous is bool &&
+        data.category in ['lillah', 'zakat', 'sadaqah', 'general', 'construction'] &&
+        data.amountBdt is int && data.amountBdt > 0 && data.amountBdt <= 100000000 &&
+        data.paymentMethod in ['cash', 'bank', 'mfs', 'cheque'] &&
+        ostr(data, 'accountId', 128) &&
+        ostr(data, 'accountName', 120) &&
+        rstr(data.donationDate, 8, 20) &&
+        ostr(data, 'notes', 240) &&
+        ostr(data, 'financeTxId', 128) &&
+        isValidId(data.recordedBy) &&
+        obool(data, 'isReversed') &&
+        ostr(data, 'reversalReason', 240) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSalaryStructure(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'teacherId', 'employeeCode', 'staffName', 'designation', 'baseSalaryBdt', 'housingAllowanceBdt', 'medicalAllowanceBdt', 'otherAllowanceBdt', 'deductionBdt', 'netSalaryBdt', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'teacherId', 'employeeCode', 'staffName', 'designation', 'baseSalaryBdt', 'housingAllowanceBdt', 'medicalAllowanceBdt', 'otherAllowanceBdt', 'deductionBdt', 'netSalaryBdt', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.teacherId) &&
+        rstr(data.employeeCode, 1, 40) &&
+        rstr(data.staffName, 1, 120) &&
+        rstr(data.designation, 1, 80) &&
+        data.baseSalaryBdt is int && data.baseSalaryBdt >= 0 && data.baseSalaryBdt <= 1000000 &&
+        data.housingAllowanceBdt is int && data.housingAllowanceBdt >= 0 && data.housingAllowanceBdt <= 500000 &&
+        data.medicalAllowanceBdt is int && data.medicalAllowanceBdt >= 0 && data.medicalAllowanceBdt <= 500000 &&
+        data.otherAllowanceBdt is int && data.otherAllowanceBdt >= 0 && data.otherAllowanceBdt <= 500000 &&
+        data.deductionBdt is int && data.deductionBdt >= 0 && data.deductionBdt <= 500000 &&
+        data.netSalaryBdt is int && data.netSalaryBdt >= 0 && data.netSalaryBdt <= 2000000 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayrollRecord(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'slipNo', 'teacherId', 'employeeCode', 'staffName', 'designation', 'salaryMonth', 'baseSalaryBdt', 'allowancesBdt', 'deductionsBdt', 'netSalaryBdt', 'status', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'slipNo', 'teacherId', 'employeeCode', 'staffName', 'designation', 'salaryMonth', 'baseSalaryBdt', 'allowancesBdt', 'deductionsBdt', 'netSalaryBdt', 'status', 'paidDate', 'paymentMethod', 'accountId', 'accountName', 'financeTxId', 'notes', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        rstr(data.slipNo, 2, 40) &&
+        isValidId(data.teacherId) &&
+        rstr(data.employeeCode, 1, 40) &&
+        rstr(data.staffName, 1, 120) &&
+        rstr(data.designation, 1, 80) &&
+        rstr(data.salaryMonth, 6, 20) &&
+        data.baseSalaryBdt is int && data.baseSalaryBdt >= 0 && data.baseSalaryBdt <= 1000000 &&
+        data.allowancesBdt is int && data.allowancesBdt >= 0 && data.allowancesBdt <= 1000000 &&
+        data.deductionsBdt is int && data.deductionsBdt >= 0 && data.deductionsBdt <= 1000000 &&
+        data.netSalaryBdt is int && data.netSalaryBdt >= 0 && data.netSalaryBdt <= 2000000 &&
+        data.status in ['unpaid', 'paid'] &&
+        ostr(data, 'paidDate', 20) &&
+        (!('paymentMethod' in data) || data.paymentMethod in ['cash', 'bank', 'mfs', 'cheque']) &&
+        ostr(data, 'accountId', 128) &&
+        ostr(data, 'accountName', 120) &&
+        ostr(data, 'financeTxId', 128) &&
+        ostr(data, 'notes', 240) &&
+        isValidId(data.recordedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTenantNotification(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'category', 'title', 'message', 'readByUids', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'category', 'title', 'message', 'targetRoles', 'targetUid', 'linkTab', 'readByUids', 'channelReadiness', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        data.category in ['new_admission', 'important_notice', 'attendance_reminder', 'exam_announcement', 'fee_due_reminder', 'financial_approval_request', 'admin_update'] &&
+        rstr(data.title, 2, 160) &&
+        rstr(data.message, 2, 600) &&
+        (!('targetRoles' in data) || isValidStringIdList(data.targetRoles)) &&
+        ostr(data, 'targetUid', 128) &&
+        ostr(data, 'linkTab', 40) &&
+        isValidStringIdList(data.readByUids) &&
+        (!('channelReadiness' in data) || data.channelReadiness is map) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTenantSubscription(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'planId', 'status', 'billingCycle', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'planId', 'status', 'billingCycle', 'trialEndsAt', 'currentPeriodStart', 'currentPeriodEnd', 'notes', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        data.planId in ['free', 'basic', 'standard', 'premium', 'markaz'] &&
+        data.status in ['trial', 'active', 'past_due', 'cancelled'] &&
+        data.billingCycle in ['monthly', 'yearly'] &&
+        ostr(data, 'trialEndsAt', 40) &&
+        ostr(data, 'currentPeriodStart', 40) &&
+        ostr(data, 'currentPeriodEnd', 40) &&
+        ostr(data, 'notes', 300) &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Stage 6 Validation Blueprints
+    // =========================================================================
+    function isValidHifzDailyLog(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'studentId', 'studentName', 'admissionNo', 'logDate', 'trackType', 'paraNo', 'sabaqDetail', 'sabaqLines', 'sabqiDetail', 'amukhtaDetail', 'lokmaCount', 'qualityGrade', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentName', 'admissionNo', 'logDate', 'trackType', 'paraNo', 'sabaqDetail', 'sabaqLines', 'sabqiDetail', 'amukhtaDetail', 'lokmaCount', 'qualityGrade', 'ustadRemarks', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) && isValidId(data.studentId) &&
+        rstr(data.studentName, 1, 120) &&
+        rstr(data.admissionNo, 1, 40) &&
+        rstr(data.logDate, 8, 20) &&
+        data.trackType in ['hifz', 'nazera', 'qaida'] &&
+        data.paraNo is int && data.paraNo >= 1 && data.paraNo <= 30 &&
+        mstr(data.sabaqDetail, 240) &&
+        data.sabaqLines is int && data.sabaqLines >= 0 && data.sabaqLines <= 500 &&
+        mstr(data.sabqiDetail, 240) &&
+        mstr(data.amukhtaDetail, 240) &&
+        data.lokmaCount is int && data.lokmaCount >= 0 && data.lokmaCount <= 500 &&
+        data.qualityGrade in ['mumtaz', 'jayyid_jiddan', 'jayyid', 'maqbul', 'needs_repeat'] &&
+        ostr(data, 'ustadRemarks', 300) &&
+        isValidId(data.recordedBy) &&
+        hasTs(data);
+    }
+
+    function isValidHifzEvaluation(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'studentId', 'studentName', 'admissionNo', 'evaluationMonth', 'trackType', 'completedParas', 'totalLogsCount', 'totalLokmaCount', 'averageLinesPerDay', 'overallGrade', 'evaluatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentName', 'admissionNo', 'evaluationMonth', 'trackType', 'completedParas', 'totalLogsCount', 'totalLokmaCount', 'averageLinesPerDay', 'overallGrade', 'ustadComment', 'evaluatedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) && isValidId(data.studentId) &&
+        rstr(data.studentName, 1, 120) &&
+        rstr(data.admissionNo, 1, 40) &&
+        rstr(data.evaluationMonth, 7, 10) &&
+        data.trackType in ['hifz', 'nazera', 'qaida'] &&
+        data.completedParas is int && data.completedParas >= 0 && data.completedParas <= 30 &&
+        data.totalLogsCount is int && data.totalLogsCount >= 0 && data.totalLogsCount <= 366 &&
+        data.totalLokmaCount is int && data.totalLokmaCount >= 0 && data.totalLokmaCount <= 10000 &&
+        rnum(data.averageLinesPerDay, 0, 500) &&
+        data.overallGrade in ['mumtaz', 'jayyid_jiddan', 'jayyid', 'maqbul', 'needs_repeat'] &&
+        ostr(data, 'ustadComment', 400) &&
+        isValidId(data.evaluatedBy) &&
+        hasTs(data);
+    }
+
+    function isValidHostelRoom(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'roomNo', 'buildingName', 'capacity', 'roomType', 'monthlySeatRentBdt', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'roomNo', 'buildingName', 'floorLabel', 'capacity', 'roomType', 'monthlySeatRentBdt', 'isActive', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) &&
+        rstr(data.roomNo, 1, 40) &&
+        rstr(data.buildingName, 1, 80) &&
+        ostr(data, 'floorLabel', 40) &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 200 &&
+        data.roomType in ['paid', 'lillah', 'mixed'] &&
+        data.monthlySeatRentBdt is int && data.monthlySeatRentBdt >= 0 && data.monthlySeatRentBdt <= 100000 &&
+        data.isActive is bool &&
+        ostr(data, 'notes', 240) &&
+        hasTs(data);
+    }
+
+    function isValidHostelAllocation(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'roomId', 'roomNo', 'seatNo', 'studentId', 'studentName', 'admissionNo', 'jamatName', 'boarderType', 'monthlyFeeBdt', 'startDate', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'roomId', 'roomNo', 'seatNo', 'studentId', 'studentName', 'admissionNo', 'jamatName', 'boarderType', 'monthlyFeeBdt', 'startDate', 'endDate', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) && isValidId(data.roomId) && isValidId(data.studentId) &&
+        rstr(data.roomNo, 1, 40) &&
+        rstr(data.seatNo, 1, 30) &&
+        rstr(data.studentName, 1, 120) &&
+        rstr(data.admissionNo, 1, 40) &&
+        mstr(data.jamatName, 80) &&
+        data.boarderType in ['paid', 'lillah'] &&
+        data.monthlyFeeBdt is int && data.monthlyFeeBdt >= 0 && data.monthlyFeeBdt <= 100000 &&
+        rstr(data.startDate, 8, 20) &&
+        ostr(data, 'endDate', 20) &&
+        data.status in ['active', 'vacated'] &&
+        hasTs(data);
+    }
+
+    function isValidMessMealLog(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'mealDate', 'paidBoarderCount', 'lillahBoarderCount', 'staffGuestCount', 'breakfastCount', 'lunchCount', 'dinnerCount', 'totalMeals', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'mealDate', 'paidBoarderCount', 'lillahBoarderCount', 'staffGuestCount', 'breakfastCount', 'lunchCount', 'dinnerCount', 'totalMeals', 'notes', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) &&
+        rstr(data.mealDate, 8, 20) &&
+        data.paidBoarderCount is int && data.paidBoarderCount >= 0 && data.paidBoarderCount <= 10000 &&
+        data.lillahBoarderCount is int && data.lillahBoarderCount >= 0 && data.lillahBoarderCount <= 10000 &&
+        data.staffGuestCount is int && data.staffGuestCount >= 0 && data.staffGuestCount <= 2000 &&
+        data.breakfastCount is int && data.breakfastCount >= 0 && data.breakfastCount <= 15000 &&
+        data.lunchCount is int && data.lunchCount >= 0 && data.lunchCount <= 15000 &&
+        data.dinnerCount is int && data.dinnerCount >= 0 && data.dinnerCount <= 15000 &&
+        data.totalMeals is int && data.totalMeals >= 0 && data.totalMeals <= 50000 &&
+        ostr(data, 'notes', 240) &&
+        isValidId(data.recordedBy) &&
+        hasTs(data);
+    }
+
+    function isValidMessExpense(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'expenseDate', 'itemSummary', 'category', 'amountBdt', 'paymentMethod', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'expenseDate', 'itemSummary', 'category', 'vendorName', 'amountBdt', 'paymentMethod', 'notes', 'financeTxId', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) &&
+        rstr(data.expenseDate, 8, 20) &&
+        rstr(data.itemSummary, 2, 240) &&
+        data.category in ['bazar', 'rice_grain', 'gas_fuel', 'spices', 'cook_wages', 'other'] &&
+        ostr(data, 'vendorName', 120) &&
+        data.amountBdt is number && data.amountBdt > 0 && data.amountBdt <= 10000000 &&
+        data.paymentMethod in ['cash', 'bank', 'mfs', 'cheque'] &&
+        ostr(data, 'notes', 240) &&
+        ostr(data, 'financeTxId', 128) &&
+        isValidId(data.recordedBy) &&
+        hasTs(data);
+    }
+
+    function isValidAutomationSettings(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'senderName', 'smsEnabled', 'whatsappEnabled', 'emailEnabled', 'autoAbsenceAlert', 'autoFeeReminder', 'autoExamResultAlert', 'autoDonationReceipt', 'templates', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'senderName', 'smsEnabled', 'whatsappEnabled', 'emailEnabled', 'autoAbsenceAlert', 'autoFeeReminder', 'autoExamResultAlert', 'autoDonationReceipt', 'templates', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) &&
+        mstr(data.senderName, 80) &&
+        data.smsEnabled is bool && data.whatsappEnabled is bool && data.emailEnabled is bool &&
+        data.autoAbsenceAlert is bool && data.autoFeeReminder is bool &&
+        data.autoExamResultAlert is bool && data.autoDonationReceipt is bool &&
+        isValidMapList(data.templates, 20) &&
+        isValidId(data.updatedBy) &&
+        hasTs(data);
+    }
+
+    function isValidCommunicationLog(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'channel', 'eventType', 'recipientName', 'recipientAddress', 'messagePreview', 'status', 'sentBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'channel', 'eventType', 'recipientName', 'recipientAddress', 'messagePreview', 'status', 'providerNote', 'relatedEntityId', 'sentBy', 'createdAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) &&
+        data.channel in ['sms', 'whatsapp', 'email'] &&
+        data.eventType in ['absence_alert', 'fee_reminder', 'exam_result', 'donation_receipt', 'admission_update', 'general_notice'] &&
+        rstr(data.recipientName, 1, 120) &&
+        rstr(data.recipientAddress, 3, 200) &&
+        rstr(data.messagePreview, 2, 800) &&
+        data.status in ['queued', 'sent', 'simulated', 'failed'] &&
+        ostr(data, 'providerNote', 240) &&
+        ostr(data, 'relatedEntityId', 128) &&
+        isValidId(data.sentBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPaymentGatewayConfig(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'mode', 'bkashEnabled', 'nagadEnabled', 'rocketEnabled', 'sslcommerzEnabled', 'publicDonationEnabled', 'studentOnlineFeeEnabled', 'autoReceiptEnabled', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'mode', 'bkashEnabled', 'bkashMerchantNo', 'nagadEnabled', 'nagadMerchantNo', 'rocketEnabled', 'rocketMerchantNo', 'sslcommerzEnabled', 'sslcommerzLabel', 'publicDonationEnabled', 'studentOnlineFeeEnabled', 'autoReceiptEnabled', 'instructionsBn', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) &&
+        data.mode in ['sandbox', 'manual_verify', 'live'] &&
+        data.bkashEnabled is bool &&
+        ostr(data, 'bkashMerchantNo', 40) &&
+        data.nagadEnabled is bool &&
+        ostr(data, 'nagadMerchantNo', 40) &&
+        data.rocketEnabled is bool &&
+        ostr(data, 'rocketMerchantNo', 40) &&
+        data.sslcommerzEnabled is bool &&
+        ostr(data, 'sslcommerzLabel', 80) &&
+        data.publicDonationEnabled is bool &&
+        data.studentOnlineFeeEnabled is bool &&
+        data.autoReceiptEnabled is bool &&
+        ostr(data, 'instructionsBn', 400) &&
+        isValidId(data.updatedBy) &&
+        hasTs(data);
+    }
+
+    function isValidIssuedDocument(d) {
+      return d.keys().hasAll(['id', 'tenantId', 'verificationCode', 'docType', 'subjectType', 'subjectId', 'subjectName', 'subjectCode', 'jamatOrDesignation', 'issueDate', 'isRevoked', 'issuedBy', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'tenantId', 'verificationCode', 'docType', 'subjectType', 'subjectId', 'subjectName', 'subjectCode', 'fatherName', 'jamatOrDesignation', 'sessionLabel', 'examName', 'examDate', 'resultSummary', 'remarks', 'photoUrl', 'issueDate', 'isRevoked', 'revokedReason', 'issuedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) && isValidId(d.tenantId) && rstr(d.verificationCode, 6, 40) &&
+        d.docType in ['student_id', 'teacher_id', 'admit_card', 'testimonial', 'tc', 'faregeen_certificate'] &&
+        d.subjectType in ['student', 'teacher'] && isValidId(d.subjectId) &&
+        rstr(d.subjectName, 1, 120) && rstr(d.subjectCode, 1, 60) &&
+        ostr(d, 'fatherName', 120) && rstr(d.jamatOrDesignation, 1, 120) &&
+        ostr(d, 'sessionLabel', 60) && ostr(d, 'examName', 120) && ostr(d, 'examDate', 30) &&
+        ostr(d, 'resultSummary', 200) && ostr(d, 'remarks', 300) && ostr(d, 'photoUrl', 500) &&
+        rstr(d.issueDate, 8, 20) && d.isRevoked is bool && ostr(d, 'revokedReason', 200) &&
+        isValidId(d.issuedBy) && hasTs(d);
+    }
+
+    function isValidLibraryBook(d) {
+      return d.keys().hasAll(['id', 'tenantId', 'bookCode', 'title', 'author', 'category', 'totalCopies', 'availableCopies', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'tenantId', 'bookCode', 'title', 'titleAr', 'author', 'category', 'shelfNo', 'totalCopies', 'availableCopies', 'publisher', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) && isValidId(d.tenantId) && rstr(d.bookCode, 1, 40) &&
+        rstr(d.title, 1, 160) && ostr(d, 'titleAr', 160) && rstr(d.author, 1, 120) &&
+        d.category in ['tafsir', 'hadith', 'fiqh', 'aqeedah', 'arabic_grammar', 'seerah', 'history', 'other'] &&
+        ostr(d, 'shelfNo', 40) && d.totalCopies is int && rnum(d.totalCopies, 0, 100000) &&
+        d.availableCopies is int && rnum(d.availableCopies, 0, 100000) &&
+        ostr(d, 'publisher', 120) && ostr(d, 'notes', 300) && hasTs(d);
+    }
+
+    function isValidLibraryIssue(d) {
+      return d.keys().hasAll(['id', 'tenantId', 'bookId', 'bookCode', 'bookTitle', 'borrowerType', 'borrowerId', 'borrowerName', 'quantity', 'issueDate', 'dueDate', 'status', 'issuedBy', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'tenantId', 'bookId', 'bookCode', 'bookTitle', 'borrowerType', 'borrowerId', 'borrowerName', 'quantity', 'issueDate', 'dueDate', 'returnDate', 'status', 'notes', 'issuedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) && isValidId(d.tenantId) && isValidId(d.bookId) &&
+        rstr(d.bookCode, 1, 40) && rstr(d.bookTitle, 1, 160) &&
+        d.borrowerType in ['student', 'teacher'] && isValidId(d.borrowerId) && rstr(d.borrowerName, 1, 120) &&
+        d.quantity is int && rnum(d.quantity, 1, 100) &&
+        rstr(d.issueDate, 8, 20) && rstr(d.dueDate, 8, 20) && ostr(d, 'returnDate', 20) &&
+        d.status in ['issued', 'returned', 'lost'] && ostr(d, 'notes', 300) &&
+        isValidId(d.issuedBy) && hasTs(d);
+    }
+
+    function isValidFatwa(d) {
+      return d.keys().hasAll(['id', 'tenantId', 'askerName', 'category', 'questionTitle', 'questionText', 'status', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'tenantId', 'fatwaNo', 'askerName', 'askerPhone', 'askerDistrict', 'isAnonymous', 'category', 'questionTitle', 'questionText', 'assignedMuftiUid', 'assignedMuftiName', 'answerText', 'kitabReferences', 'status', 'reviewedBy', 'publishedAt', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) && isValidId(d.tenantId) && ostr(d, 'fatwaNo', 40) &&
+        rstr(d.askerName, 1, 120) && ostr(d, 'askerPhone', 30) && ostr(d, 'askerDistrict', 80) &&
+        obool(d, 'isAnonymous') &&
+        d.category in ['ibadat', 'muamalat', 'nikah_talaq', 'inheritance', 'aqeedah', 'general'] &&
+        rstr(d.questionTitle, 3, 200) && rstr(d.questionText, 10, 4000) &&
+        ostr(d, 'assignedMuftiUid', 128) && ostr(d, 'assignedMuftiName', 120) &&
+        ostr(d, 'answerText', 12000) && ostr(d, 'kitabReferences', 1000) &&
+        d.status in ['submitted', 'assigned', 'draft_ready', 'approved', 'published', 'rejected'] &&
+        ostr(d, 'reviewedBy', 128) && ostr(d, 'publishedAt', 40) && hasTs(d);
+    }
+
+    function isValidAlumni(d) {
+      return d.keys().hasAll(['id', 'tenantId', 'fullName', 'lastJamat', 'passingYear', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'tenantId', 'sourceStudentId', 'fullName', 'fatherName', 'lastJamat', 'passingYear', 'currentOccupation', 'currentInstitution', 'phone', 'district', 'dastarbandiBatch', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) && isValidId(d.tenantId) && oid(d, 'sourceStudentId') &&
+        rstr(d.fullName, 1, 120) && ostr(d, 'fatherName', 120) &&
+        rstr(d.lastJamat, 1, 100) && rstr(d.passingYear, 2, 40) &&
+        ostr(d, 'currentOccupation', 120) && ostr(d, 'currentInstitution', 140) &&
+        ostr(d, 'phone', 30) && ostr(d, 'district', 80) && ostr(d, 'dastarbandiBatch', 60) &&
+        ostr(d, 'notes', 300) && hasTs(d);
+    }
+
+    function isValidAlumniEvent(d) {
+      return d.keys().hasAll(['id', 'tenantId', 'title', 'eventType', 'eventDate', 'venue', 'expectedGuests', 'isPublic', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'tenantId', 'title', 'eventType', 'eventDate', 'venue', 'description', 'expectedGuests', 'isPublic', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) && isValidId(d.tenantId) && rstr(d.title, 2, 160) &&
+        d.eventType in ['dastarbandi', 'reunion', 'seminar', 'mahfil'] &&
+        rstr(d.eventDate, 8, 20) && rstr(d.venue, 2, 160) && ostr(d, 'description', 600) &&
+        d.expectedGuests is int && rnum(d.expectedGuests, 0, 100000) && d.isPublic is bool && hasTs(d);
+    }
+
+    function isValidBranch(d) {
+      return d.keys().hasAll(['id', 'tenantId', 'branchCode', 'branchName', 'address', 'district', 'headName', 'studentCount', 'teacherCount', 'monthlyIncomeEstBdt', 'monthlyExpenseEstBdt', 'isActive', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'tenantId', 'branchCode', 'branchName', 'branchNameBn', 'address', 'district', 'phone', 'headName', 'studentCount', 'teacherCount', 'monthlyIncomeEstBdt', 'monthlyExpenseEstBdt', 'isActive', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) && isValidId(d.tenantId) && rstr(d.branchCode, 1, 40) &&
+        rstr(d.branchName, 2, 140) && ostr(d, 'branchNameBn', 140) &&
+        rstr(d.address, 2, 240) && rstr(d.district, 2, 80) && ostr(d, 'phone', 30) &&
+        rstr(d.headName, 2, 120) &&
+        d.studentCount is int && rnum(d.studentCount, 0, 100000) &&
+        d.teacherCount is int && rnum(d.teacherCount, 0, 10000) &&
+        onum(d, 'monthlyIncomeEstBdt', 100000000) && onum(d, 'monthlyExpenseEstBdt', 100000000) &&
+        d.isActive is bool && ostr(d, 'notes', 300) && hasTs(d);
+    }
+
+    function isValidOnlinePaymentRecord(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'orderRef', 'gateway', 'purpose', 'amountBdt', 'payerName', 'payerPhone', 'status', 'receiptNo', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'orderRef', 'gateway', 'gatewayTrxId', 'purpose', 'amountBdt', 'payerName', 'payerPhone', 'payerEmail', 'isAnonymous', 'donationCategory', 'invoiceId', 'studentId', 'studentName', 'status', 'receiptNo', 'linkedFinanceTxId', 'linkedDonationId', 'linkedFeePaymentId', 'verifiedBy', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) &&
+        rstr(data.orderRef, 4, 64) &&
+        data.gateway in ['bkash', 'nagad', 'rocket', 'sslcommerz'] &&
+        ostr(data, 'gatewayTrxId', 80) &&
+        data.purpose in ['student_fee', 'donation'] &&
+        data.amountBdt is number && data.amountBdt > 0 && data.amountBdt <= 5000000 &&
+        rstr(data.payerName, 1, 120) &&
+        rstr(data.payerPhone, 4, 30) &&
+        ostr(data, 'payerEmail', 200) &&
+        obool(data, 'isAnonymous') &&
+        (!('donationCategory' in data) || data.donationCategory in ['lillah', 'zakat', 'sadaqah', 'general', 'construction']) &&
+        ostr(data, 'invoiceId', 128) &&
+        ostr(data, 'studentId', 128) &&
+        ostr(data, 'studentName', 120) &&
+        data.status in ['pending_verification', 'sandbox_completed', 'verified', 'rejected'] &&
+        rstr(data.receiptNo, 4, 64) &&
+        ostr(data, 'linkedFinanceTxId', 128) &&
+        ostr(data, 'linkedDonationId', 128) &&
+        ostr(data, 'linkedFeePaymentId', 128) &&
+        ostr(data, 'verifiedBy', 128) &&
+        ostr(data, 'notes', 300) &&
+        ostr(data, 'createdBy', 128) &&
+        hasTs(data);
+    }
+
+    function isValidPortalStudentLink(data) {
+      return data.keys().hasAll(['id', 'tenantId', 'userUid', 'userEmail', 'roleKey', 'studentIds', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'userUid', 'userEmail', 'roleKey', 'studentIds', 'displayName', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.tenantId) && isValidId(data.userUid) &&
+        rstr(data.userEmail, 3, 254) &&
+        data.roleKey in ['guardian', 'student'] &&
+        isValidStringIdList(data.studentIds) &&
+        ostr(data, 'displayName', 120) &&
+        isValidId(data.createdBy) &&
+        hasTs(data);
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // Users (PII Isolated + Account Activation Gate)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create: if isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidUser(incoming()) &&
+        incoming().uid == uid &&
+        incoming().isPlatformAdmin == false &&
+        (!('status' in incoming()) || incoming().status == 'active') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        isValidId(uid) &&
+        isValidUser(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email && (
+          (request.auth.uid == uid && isActiveAccount() && onlyKeys(['displayName', 'phone', 'preferredLocale', 'activeTenantId', 'updatedAt'])) ||
+          (isPlatformAdmin() && onlyKeys(['isPlatformAdmin', 'status', 'displayName', 'phone', 'preferredLocale', 'activeTenantId', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Platform Admins
+    match /platform_admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create: if isPlatformAdmin() &&
+        isValidId(uid) &&
+        isValidPlatformAdmin(incoming()) &&
+        incoming().uid == uid &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isPlatformAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // Platform Website Templates Catalog
+    match /website_templates/{templateId} {
+      allow get, list: if true;
+      allow create, update: if isPlatformAdmin() &&
+        isValidWebsiteTemplate(incoming()) &&
+        incoming().id == templateId;
+      allow delete: if false;
+    }
+
+    // Platform Settings
+    match /platform_settings/{docId} {
+      allow get, list: if isSignedIn() && isActiveAccount();
+      allow create: if isPlatformAdmin() &&
+        isValidId(docId) &&
+        isValidPlatformSettings(incoming()) &&
+        incoming().id == docId &&
+        incoming().updatedAt == request.time;
+      allow update: if isPlatformAdmin() &&
+        isValidId(docId) &&
+        isValidPlatformSettings(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        onlyKeys(['platformName', 'allowSelfRegistration', 'defaultPlan', 'maintenanceMode', 'supportEmail', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Tenants (Multi-Tenant Root)
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && (
+        (existing().isPublic == true && existing().status == 'active') ||
+        isTenantMember(tenantId) ||
+        isPlatformAdmin()
+      );
+      allow list: if (existing().isPublic == true && existing().status == 'active') || isPlatformAdmin();
+      allow create: if isVerified() &&
+        isValidId(tenantId) &&
+        isValidTenant(incoming()) &&
+        incoming().id == tenantId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().planTier == 'free' &&
+            incoming().status == 'active' &&
+            existsAfter(membershipPath(tenantId, request.auth.uid)) &&
+            getAfter(membershipPath(tenantId, request.auth.uid)).data.roleKey == 'muhtamim' &&
+            getAfter(membershipPath(tenantId, request.auth.uid)).data.userId == request.auth.uid
+          )
+        );
+      allow update: if isVerified() &&
+        isValidId(tenantId) &&
+        isValidTenant(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isPlatformAdmin() && onlyKeys([
+            'slug', 'nameEn', 'nameBn', 'nameAr', 'institutionType', 'motto', 'boardAffiliation', 'establishedYear',
+            'email', 'phone', 'address', 'district', 'upazila', 'logoUrl', 'subdomainHost', 'customDomain', 'adminContactName', 'primaryColor',
+            'planTier', 'status', 'isPublic', 'updatedAt'
+          ])) ||
+          (isTenantAdmin(tenantId) && onlyKeys([
+            'nameEn', 'nameBn', 'nameAr', 'institutionType', 'motto', 'boardAffiliation', 'establishedYear',
+            'email', 'phone', 'address', 'district', 'upazila', 'logoUrl', 'subdomainHost', 'customDomain', 'adminContactName', 'primaryColor', 'isPublic', 'updatedAt'
+          ]))
+        );
+      allow delete: if isPlatformAdmin() && isValidId(tenantId);
+
+      // Tenant Subcollection: Members (Bound-Path Mirror of tenant_memberships)
+      match /members/{uid} {
+        allow get, list: if isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isVerified() &&
+          isValidId(uid) &&
+          isValidMembership(incoming()) &&
+          incoming().tenantId == tenantId &&
+          incoming().userId == uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isPlatformAdmin() ||
+            isTenantAdmin(tenantId) ||
+            (
+              uid == request.auth.uid &&
+              incoming().roleKey == 'muhtamim' &&
+              incoming().status == 'active' &&
+              existsAfter(/databases/$(database)/documents/tenants/$(tenantId)) &&
+              getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+            )
+          );
+        allow update: if isVerified() &&
+          isValidId(uid) &&
+          isValidMembership(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || isTenantAdmin(tenantId)) &&
+          onlyKeys(['roleKey', 'customRoleId', 'customRoleName', 'permissions', 'status', 'displayName', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(uid) && (
+          isPlatformAdmin() ||
+          (isTenantAdmin(tenantId) && uid != request.auth.uid)
+        );
+      }
+
+      // Tenant Subcollection: Custom RBAC Roles
+      match /roles/{roleId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAdmin(tenantId) &&
+          isValidId(roleId) &&
+          isValidRole(incoming()) &&
+          incoming().id == roleId &&
+          incoming().tenantId == tenantId &&
+          incoming().isSystem == false &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isTenantAdmin(tenantId) &&
+          isValidId(roleId) &&
+          isValidRole(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          onlyKeys(['baseCategory', 'nameEn', 'nameBn', 'nameAr', 'description', 'permissions', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(roleId) && existing().isSystem == false;
+      }
+
+      // Tenant Subcollection: Immutable Audit Logs
+      match /audit_logs/{logId} {
+        allow get, list: if isTenantAdmin(tenantId) || isPlatformAdmin();
+        allow create: if isVerified() &&
+          isValidId(logId) &&
+          isValidAuditLog(incoming()) &&
+          incoming().id == logId &&
+          incoming().tenantId == tenantId &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time && (
+            isPlatformAdmin() ||
+            isTenantMember(tenantId) ||
+            (
+              existsAfter(/databases/$(database)/documents/tenants/$(tenantId)) &&
+              getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+            )
+          );
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Tenant Subcollections (Strict Master Gate)
+      match /departments/{deptId} {
+        allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantAdmin(tenantId) && isValidId(deptId) && isValidDepartment(incoming()) &&
+          isCreateMeta(deptId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(deptId) && isValidDepartment(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['nameEn', 'nameBn', 'nameAr', 'description', 'headTeacher', 'isActive', 'sortOrder', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(deptId);
+      }
+
+      match /classes/{classId} {
+        allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantAdmin(tenantId) && isValidId(classId) && isValidJamatClass(incoming()) &&
+          isCreateMeta(classId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(classId) && isValidJamatClass(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['departmentId', 'nameEn', 'nameBn', 'nameAr', 'capacity', 'isActive', 'sortOrder', 'classTeacherId', 'classTeacherName', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(classId);
+      }
+
+      match /students/{studentId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantStaff(tenantId) &&
+          isValidId(studentId) && isValidStudent(incoming()) &&
+          isCreateMeta(studentId, tenantId);
+        allow update: if isTenantStaff(tenantId) &&
+          isValidId(studentId) && isValidStudent(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys([
+            'studentCode', 'admissionNo', 'fullName', 'nameBn', 'nameAr',
+            'fatherName', 'motherName', 'guardianName', 'guardianRelation', 'guardianPhone',
+            'dateOfBirth', 'gender', 'presentAddress', 'permanentAddress', 'contactNumber',
+            'emergencyContact', 'previousInstitution', 'admissionDate',
+            'academicYearId', 'academicYearName', 'departmentId', 'departmentName',
+            'classId', 'jamatName', 'sectionId', 'sectionName', 'residentialType',
+            'photoUrl', 'documents', 'remarks', 'academicHistory', 'status', 'updatedAt'
+          ]);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(studentId);
+      }
+
+      match /teachers/{teacherId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAdmin(tenantId) && isValidId(teacherId) && isValidTeacher(incoming()) &&
+          isCreateMeta(teacherId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(teacherId) && isValidTeacher(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys([
+            'employeeCode', 'fullName', 'staffType', 'photoUrl', 'designation', 'departmentName',
+            'qualification', 'phone', 'email', 'address', 'joiningDate',
+            'assignedClassIds', 'assignedSubjectIds', 'monthlySalaryBdt', 'status', 'updatedAt'
+          ]);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(teacherId);
+      }
+
+      match /attendance/{recordId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantStaff(tenantId) &&
+          isValidId(recordId) && isValidAttendance(incoming()) &&
+          incoming().id == recordId && incoming().tenantId == tenantId &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantStaff(tenantId) &&
+          isValidId(recordId) && isValidAttendance(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['presentCount', 'absentCount', 'leaveCount', 'recordedBy', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(recordId);
+      }
+
+      match /exams/{examId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAcademicStaff(tenantId) &&
+          isValidId(examId) && isValidExam(incoming()) &&
+          isCreateMeta(examId, tenantId);
+        allow update: if isTenantAcademicStaff(tenantId) &&
+          isValidId(examId) && isValidExam(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['termName', 'jamatName', 'subjectName', 'studentName', 'marksObtained', 'totalMarks', 'gradeLabel', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(examId);
+      }
+
+      match /finance/{txId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId);
+        allow create: if isTenantFinance(tenantId) && isValidId(txId) && isValidFinance(incoming()) &&
+          incoming().id == txId && incoming().tenantId == tenantId &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        // Immutable financial ledger: completed amounts, txType, voucherNo, and dates cannot be mutated;
+        // only approval decisions, attachments, description notes, and one-way reversal markers are allowed.
+        allow update: if isTenantFinance(tenantId) && isValidId(txId) && isValidFinance(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().voucherNo == existing().voucherNo &&
+          incoming().txType == existing().txType &&
+          incoming().amountBdt == existing().amountBdt &&
+          incoming().txDate == existing().txDate &&
+          incoming().recordedBy == existing().recordedBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (!('isReversed' in existing()) || existing().isReversed != true) &&
+          onlyKeys([
+            'approvalStatus', 'approvedBy', 'description', 'category',
+            'attachmentUrl', 'attachmentName',
+            'isReversed', 'reversedByTxId', 'reversalReason', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /cms_posts/{postId} {
+        allow get, list: if (existing().isPublished == true && isTenantActiveAndPublic(tenantId)) || isTenantMember(tenantId);
+        allow create: if isTenantMember(tenantId) && tenantRole(tenantId) in ['muhtamim', 'madrasa_admin', 'nazim_e_talimat', 'katib'] &&
+          isValidId(postId) && isValidCmsPost(incoming()) &&
+          incoming().id == postId && incoming().tenantId == tenantId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantMember(tenantId) && tenantRole(tenantId) in ['muhtamim', 'madrasa_admin', 'nazim_e_talimat', 'katib'] &&
+          isValidId(postId) && isValidCmsPost(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['postType', 'title', 'summary', 'eventDate', 'isPublished', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(postId);
+      }
+
+      match /inquiries/{inquiryId} {
+        allow get, list: if isTenantStaff(tenantId);
+        allow create: if isValidId(inquiryId) &&
+          isValidInquiry(incoming()) &&
+          incoming().id == inquiryId &&
+          incoming().tenantId == tenantId &&
+          incoming().status == 'new' &&
+          incoming().createdAt == request.time &&
+          isTenantActiveAndPublic(tenantId);
+        allow update: if isTenantStaff(tenantId) &&
+          isValidId(inquiryId) &&
+          isValidInquiry(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          onlyKeys(['status']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(inquiryId);
+      }
+
+      // Independent Website & CMS Builder Subcollections (Tenant-Isolated)
+      match /website_settings/{docId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().publishingMode == 'published') || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isVerified() &&
+          isValidId(docId) &&
+          isValidWebsiteSettings(incoming()) &&
+          incoming().tenantId == tenantId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isTenantCmsEditor(tenantId) ||
+            (
+              existsAfter(/databases/$(database)/documents/tenants/$(tenantId)) &&
+              getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+            )
+          );
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(docId) &&
+          isValidWebsiteSettings(incoming()) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          onlyKeys([
+            'templateId', 'siteTitleEn', 'siteTitleBn', 'siteTitleAr',
+            'taglineEn', 'taglineBn', 'taglineAr', 'logoUrl', 'faviconUrl',
+            'primaryColor', 'secondaryColor', 'headerStyle',
+            'footerTextEn', 'footerTextBn', 'footerTextAr',
+            'contactPhone', 'contactEmail', 'contactAddress',
+            'socialFacebook', 'socialYoutube', 'socialWhatsapp', 'socialWebsite',
+            'enabledLanguages', 'defaultLanguage',
+            'featuredHeroImage', 'featuredAboutImage',
+            'principalName', 'principalTitle', 'principalMessageEn', 'principalMessageBn', 'principalMessageAr',
+            'facultyProfiles', 'publishingMode', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(docId);
+      }
+
+      match /website_pages/{pageId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().status == 'published') || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantCmsEditor(tenantId) &&
+          isValidId(pageId) &&
+          isValidWebsitePage(incoming()) &&
+          incoming().id == pageId &&
+          incoming().tenantId == tenantId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(pageId) &&
+          isValidWebsitePage(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          onlyKeys([
+            'slug', 'titleEn', 'titleBn', 'titleAr',
+            'contentEn', 'contentBn', 'contentAr', 'featuredImage',
+            'seoTitle', 'seoDescription', 'status', 'updatedAt'
+          ]);
+        allow delete: if isTenantCmsEditor(tenantId) && isValidId(pageId);
+      }
+
+      match /website_sections/{sectionId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().enabled == true) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantCmsEditor(tenantId) &&
+          isValidId(sectionId) &&
+          isValidWebsiteSection(incoming()) &&
+          incoming().id == sectionId &&
+          incoming().tenantId == tenantId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(sectionId) &&
+          isValidWebsiteSection(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          onlyKeys([
+            'sectionType', 'titleEn', 'titleBn', 'titleAr',
+            'subtitleEn', 'subtitleBn', 'subtitleAr', 'bodyEn', 'bodyBn', 'bodyAr',
+            'imageUrl', 'ctaLabelEn', 'ctaLabelBn', 'ctaLabelAr', 'ctaHref',
+            'sortOrder', 'enabled', 'updatedAt'
+          ]);
+        allow delete: if isTenantCmsEditor(tenantId) && isValidId(sectionId);
+      }
+
+      match /website_navigation/{navId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().visible == true) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantCmsEditor(tenantId) &&
+          isValidId(navId) &&
+          isValidWebsiteNavItem(incoming()) &&
+          incoming().id == navId &&
+          incoming().tenantId == tenantId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(navId) &&
+          isValidWebsiteNavItem(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          onlyKeys([
+            'labelEn', 'labelBn', 'labelAr', 'targetType', 'targetValue', 'sortOrder', 'visible', 'updatedAt'
+          ]);
+        allow delete: if isTenantCmsEditor(tenantId) && isValidId(navId);
+      }
+
+      match /website_notices/{noticeId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().status == 'published') || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantCmsEditor(tenantId) &&
+          isValidId(noticeId) &&
+          isValidWebsiteNotice(incoming()) &&
+          incoming().id == noticeId &&
+          incoming().tenantId == tenantId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(noticeId) &&
+          isValidWebsiteNotice(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          onlyKeys([
+            'titleEn', 'titleBn', 'titleAr', 'bodyEn', 'bodyBn', 'bodyAr',
+            'publishDate', 'expiryDate', 'isPinned', 'attachmentUrl', 'attachmentName', 'status', 'updatedAt'
+          ]);
+        allow delete: if isTenantCmsEditor(tenantId) && isValidId(noticeId);
+      }
+
+      match /website_news/{newsId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().status == 'published') || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantCmsEditor(tenantId) &&
+          isValidId(newsId) &&
+          isValidWebsiteNews(incoming()) &&
+          incoming().id == newsId &&
+          incoming().tenantId == tenantId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(newsId) &&
+          isValidWebsiteNews(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          onlyKeys([
+            'titleEn', 'titleBn', 'titleAr', 'summaryEn', 'summaryBn', 'summaryAr',
+            'bodyEn', 'bodyBn', 'bodyAr', 'imageUrl', 'publishDate', 'scheduledAt', 'status', 'updatedAt'
+          ]);
+        allow delete: if isTenantCmsEditor(tenantId) && isValidId(newsId);
+      }
+
+      match /website_events/{eventId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().status == 'published') || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantCmsEditor(tenantId) &&
+          isValidId(eventId) &&
+          isValidWebsiteEvent(incoming()) &&
+          incoming().id == eventId &&
+          incoming().tenantId == tenantId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(eventId) &&
+          isValidWebsiteEvent(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          onlyKeys([
+            'titleEn', 'titleBn', 'titleAr', 'descriptionEn', 'descriptionBn', 'descriptionAr',
+            'eventDate', 'venue', 'imageUrl', 'status', 'updatedAt'
+          ]);
+        allow delete: if isTenantCmsEditor(tenantId) && isValidId(eventId);
+      }
+
+      match /website_media/{mediaId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().accessScope == 'public') || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantCmsEditor(tenantId) &&
+          isValidId(mediaId) &&
+          isValidWebsiteMedia(incoming()) &&
+          incoming().id == mediaId &&
+          incoming().tenantId == tenantId &&
+          incoming().uploadedBy == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(mediaId) &&
+          isValidWebsiteMedia(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().uploadedBy == existing().uploadedBy &&
+          incoming().createdAt == existing().createdAt &&
+          onlyKeys(['fileName', 'altText', 'accessScope']);
+        allow delete: if isTenantCmsEditor(tenantId) && isValidId(mediaId);
+      }
+
+      match /website_gallery/{itemId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().status == 'published') || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantCmsEditor(tenantId) &&
+          isValidId(itemId) &&
+          isValidWebsiteGallery(incoming()) &&
+          incoming().id == itemId &&
+          incoming().tenantId == tenantId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(itemId) &&
+          isValidWebsiteGallery(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          onlyKeys([
+            'titleEn', 'titleBn', 'titleAr', 'captionEn', 'captionBn', 'captionAr',
+            'category', 'imageUrl', 'status', 'sortOrder', 'updatedAt'
+          ]);
+        allow delete: if isTenantCmsEditor(tenantId) && isValidId(itemId);
+      }
+
+      match /website_translations/{translationId} {
+        allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantCmsEditor(tenantId) &&
+          isValidId(translationId) &&
+          isValidWebsiteTranslation(incoming()) &&
+          incoming().id == translationId &&
+          incoming().tenantId == tenantId &&
+          incoming().approvedBy == request.auth.uid &&
+          incoming().updatedAt == request.time;
+        allow update: if isTenantCmsEditor(tenantId) &&
+          isValidId(translationId) &&
+          isValidWebsiteTranslation(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().approvedBy == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          onlyKeys(['key', 'en', 'bn', 'ar', 'approvedBy', 'updatedAt']);
+        allow delete: if isTenantCmsEditor(tenantId) && isValidId(translationId);
+      }
+
+      // =====================================================================
+      // Stage 4: Complete Madrasa ERP Subcollections (Tenant-Isolated)
+      // =====================================================================
+      match /academic_years/{yearId} {
+        allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantAdmin(tenantId) && isValidId(yearId) && isValidAcademicYear(incoming()) &&
+          isCreateMeta(yearId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(yearId) && isValidAcademicYear(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['name', 'hijriRange', 'startDate', 'endDate', 'isCurrent', 'isActive', 'sortOrder', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(yearId);
+      }
+
+      match /academic_terms/{termId} {
+        allow get, list: if isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantAdmin(tenantId) && isValidId(termId) && isValidAcademicTerm(incoming()) &&
+          isCreateMeta(termId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(termId) && isValidAcademicTerm(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['academicYearId', 'nameEn', 'nameBn', 'nameAr', 'startDate', 'endDate', 'isActive', 'sortOrder', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(termId);
+      }
+
+      match /sections/{sectionId} {
+        allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantAdmin(tenantId) && isValidId(sectionId) && isValidAcademicSection(incoming()) &&
+          isCreateMeta(sectionId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(sectionId) && isValidAcademicSection(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['classId', 'name', 'roomNo', 'capacity', 'isActive', 'sortOrder', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(sectionId);
+      }
+
+      match /subjects/{subjectId} {
+        allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantAdmin(tenantId) && isValidId(subjectId) && isValidSubject(incoming()) &&
+          isCreateMeta(subjectId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(subjectId) && isValidSubject(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['code', 'nameEn', 'nameBn', 'nameAr', 'subjectType', 'isActive', 'sortOrder', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(subjectId);
+      }
+
+      match /class_subjects/{assignmentId} {
+        allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantAdmin(tenantId) && isValidCompoundId(assignmentId) && isValidClassSubject(incoming()) &&
+          isCreateMeta(assignmentId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidCompoundId(assignmentId) && isValidClassSubject(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['teacherId', 'fullMarks', 'passMarks', 'sortOrder', 'isActive', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidCompoundId(assignmentId);
+      }
+
+      match /syllabuses/{syllabusId} {
+        allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantAcademicStaff(tenantId) && isValidId(syllabusId) && isValidSyllabus(incoming()) &&
+          incoming().id == syllabusId && incoming().tenantId == tenantId &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantAcademicStaff(tenantId) && isValidId(syllabusId) && isValidSyllabus(incoming()) &&
+          isUpdateMeta() &&
+          incoming().updatedBy == request.auth.uid &&
+          onlyKeys(['termId', 'kitabName', 'chaptersSummary', 'notes', 'updatedBy', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(syllabusId);
+      }
+
+      match /student_attendance/{recordId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantStaff(tenantId) && isValidCompoundId(recordId) && isValidStudentAttendance(incoming()) &&
+          incoming().id == recordId && incoming().tenantId == tenantId &&
+          incoming().markedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantStaff(tenantId) && isValidCompoundId(recordId) && isValidStudentAttendance(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().date == existing().date && incoming().studentId == existing().studentId &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['status', 'remarks', 'correctedBy', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidCompoundId(recordId);
+      }
+
+      match /staff_attendance/{recordId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAdmin(tenantId) && isValidCompoundId(recordId) && isValidStaffAttendance(incoming()) &&
+          incoming().id == recordId && incoming().tenantId == tenantId &&
+          incoming().markedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantAdmin(tenantId) && isValidCompoundId(recordId) && isValidStaffAttendance(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().date == existing().date && incoming().teacherId == existing().teacherId &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['status', 'checkInTime', 'remarks', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidCompoundId(recordId);
+      }
+
+      match /grading_scales/{scaleId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAdmin(tenantId) && isValidId(scaleId) && isValidGradingScale(incoming()) &&
+          isCreateMeta(scaleId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(scaleId) && isValidGradingScale(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['name', 'systemType', 'bands', 'isDefault', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(scaleId);
+      }
+
+      match /examinations/{examId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAdmin(tenantId) && isValidId(examId) && isValidExamination(incoming()) &&
+          incoming().id == examId && incoming().tenantId == tenantId &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantAdmin(tenantId) && isValidId(examId) && isValidExamination(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['name', 'academicYearId', 'academicYearName', 'termId', 'termName', 'classId', 'jamatName', 'examDate', 'gradingScaleId', 'subjects', 'status', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(examId);
+      }
+
+      match /exam_marks/{markId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAcademicStaff(tenantId) && isValidCompoundId(markId) && isValidExamMarkEntry(incoming()) &&
+          incoming().id == markId && incoming().tenantId == tenantId &&
+          incoming().enteredBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantAcademicStaff(tenantId) && isValidCompoundId(markId) && isValidExamMarkEntry(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().examId == existing().examId && incoming().studentId == existing().studentId &&
+          incoming().subjectId == existing().subjectId &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().updatedBy == request.auth.uid &&
+          onlyKeys(['marksObtained', 'isAbsent', 'gradeLabel', 'passed', 'remarks', 'updatedBy', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidCompoundId(markId);
+      }
+
+      match /class_routines/{slotId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAdmin(tenantId) && isValidId(slotId) && isValidClassRoutineSlot(incoming()) &&
+          isCreateMeta(slotId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(slotId) && isValidClassRoutineSlot(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['academicYearId', 'classId', 'jamatName', 'sectionId', 'sectionName', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'dayOfWeek', 'startTime', 'endTime', 'roomNo', 'isActive', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(slotId);
+      }
+
+      match /academic_calendar/{eventId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().isPublic == true) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if isTenantAdmin(tenantId) && isValidId(eventId) && isValidAcademicCalendarEvent(incoming()) &&
+          incoming().id == eventId && incoming().tenantId == tenantId &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantAdmin(tenantId) && isValidId(eventId) && isValidAcademicCalendarEvent(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['title', 'category', 'startDate', 'endDate', 'description', 'isPublic', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(eventId);
+      }
+
+      match /admissions/{applicationId} {
+        allow get, list: if isTenantStaff(tenantId);
+        allow create: if isValidId(applicationId) && isValidAdmissionApplication(incoming()) &&
+          isCreateMeta(applicationId, tenantId) && (
+            isTenantStaff(tenantId) ||
+            (
+              isTenantActiveAndPublic(tenantId) &&
+              incoming().status == 'pending' &&
+              !('convertedStudentId' in incoming()) &&
+              !('reviewedBy' in incoming()) &&
+              !('reviewedAt' in incoming())
+            )
+          );
+        allow update: if isTenantStaff(tenantId) && isValidId(applicationId) && isValidAdmissionApplication(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().applicationNo == existing().applicationNo &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys([
+            'applicantNameEn', 'applicantNameBn', 'applicantNameAr',
+            'fatherName', 'motherName', 'guardianName', 'guardianPhone', 'dateOfBirth', 'gender',
+            'presentAddress', 'permanentAddress', 'emergencyContact', 'previousInstitution',
+            'desiredAcademicYearId', 'desiredDepartmentId', 'desiredDepartmentName',
+            'desiredClassId', 'desiredJamatName', 'residentialType', 'notes',
+            'status', 'reviewedBy', 'reviewedAt', 'convertedStudentId', 'updatedAt'
+          ]);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(applicationId);
+      }
+
+      // =====================================================================
+      // Stage 5: Financial, Fee, Donation, Payroll & Notification Subcollections
+      // =====================================================================
+      match /finance_categories/{categoryId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantFinance(tenantId) && isValidId(categoryId) && isValidFinanceCategory(incoming()) &&
+          isCreateMeta(categoryId, tenantId);
+        allow update: if isTenantFinance(tenantId) && isValidId(categoryId) && isValidFinanceCategory(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['nameEn', 'nameBn', 'isActive', 'updatedAt']);
+        allow delete: if isTenantFinance(tenantId) && isValidId(categoryId) && existing().isDefault == false;
+      }
+
+      match /finance_accounts/{accountId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId);
+        allow create: if isTenantFinance(tenantId) && isValidId(accountId) && isValidFinanceAccount(incoming()) &&
+          isCreateMeta(accountId, tenantId);
+        allow update: if isTenantFinance(tenantId) && isValidId(accountId) && isValidFinanceAccount(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['name', 'providerName', 'accountNumber', 'currentBalanceBdt', 'isActive', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /finance_transfers/{transferId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId);
+        allow create: if isTenantFinance(tenantId) && isValidId(transferId) && isValidFinanceTransfer(incoming()) &&
+          incoming().id == transferId && incoming().tenantId == tenantId &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantFinance(tenantId) && isValidId(transferId) && isValidFinanceTransfer(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().transferNo == existing().transferNo &&
+          incoming().fromAccountId == existing().fromAccountId &&
+          incoming().toAccountId == existing().toAccountId &&
+          incoming().amountBdt == existing().amountBdt &&
+          incoming().recordedBy == existing().recordedBy &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          (!('isReversed' in existing()) || existing().isReversed != true) &&
+          onlyKeys(['isReversed', 'reversalReason', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /fee_structures/{structureId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId)) && isValidId(structureId) && isValidFeeStructure(incoming()) &&
+          isCreateMeta(structureId, tenantId);
+        allow update: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId)) && isValidId(structureId) && isValidFeeStructure(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['name', 'feeType', 'academicYearId', 'classId', 'jamatName', 'residentialType', 'amountBdt', 'frequency', 'isActive', 'updatedAt']);
+        allow delete: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId)) && isValidId(structureId);
+      }
+
+      match /student_fees/{invoiceId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId) || isTenantStaff(tenantId) ||
+          isLinkedPortalStudent(tenantId, existing().studentId);
+        allow create: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId)) && isValidId(invoiceId) && isValidStudentFeeInvoice(incoming()) &&
+          incoming().id == invoiceId && incoming().tenantId == tenantId &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId)) && isValidId(invoiceId) && isValidStudentFeeInvoice(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().invoiceNo == existing().invoiceNo &&
+          incoming().studentId == existing().studentId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['paidAmountBdt', 'balanceDueBdt', 'status', 'dueDate', 'notes', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /fee_payments/{paymentId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId) ||
+          isLinkedPortalStudent(tenantId, existing().studentId);
+        allow create: if isTenantFinance(tenantId) && isValidId(paymentId) && isValidFeePayment(incoming()) &&
+          incoming().id == paymentId && incoming().tenantId == tenantId &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantFinance(tenantId) && isValidId(paymentId) && isValidFeePayment(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().receiptNo == existing().receiptNo &&
+          incoming().amountBdt == existing().amountBdt &&
+          incoming().recordedBy == existing().recordedBy &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          (!('isReversed' in existing()) || existing().isReversed != true) &&
+          onlyKeys(['isReversed', 'reversalReason', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /donations/{donationId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId);
+        allow create: if isTenantFinance(tenantId) && isValidId(donationId) && isValidDonationRecord(incoming()) &&
+          incoming().id == donationId && incoming().tenantId == tenantId &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantFinance(tenantId) && isValidId(donationId) && isValidDonationRecord(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().receiptNo == existing().receiptNo &&
+          incoming().amountBdt == existing().amountBdt &&
+          incoming().recordedBy == existing().recordedBy &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          (!('isReversed' in existing()) || existing().isReversed != true) &&
+          onlyKeys(['isReversed', 'reversalReason', 'notes', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Payroll & Salary Structures: strictly restricted to Finance & Madrasa Admins
+      match /salary_structures/{structureId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId);
+        allow create: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId)) && isValidId(structureId) && isValidSalaryStructure(incoming()) &&
+          isCreateMeta(structureId, tenantId);
+        allow update: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId)) && isValidId(structureId) && isValidSalaryStructure(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().teacherId == existing().teacherId &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['designation', 'baseSalaryBdt', 'housingAllowanceBdt', 'medicalAllowanceBdt', 'otherAllowanceBdt', 'deductionBdt', 'netSalaryBdt', 'isActive', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(structureId);
+      }
+
+      match /payroll_records/{payrollId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId);
+        allow create: if isTenantFinance(tenantId) && isValidId(payrollId) && isValidPayrollRecord(incoming()) &&
+          incoming().id == payrollId && incoming().tenantId == tenantId &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantFinance(tenantId) && isValidId(payrollId) && isValidPayrollRecord(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().slipNo == existing().slipNo &&
+          incoming().teacherId == existing().teacherId &&
+          incoming().salaryMonth == existing().salaryMonth &&
+          incoming().netSalaryBdt == existing().netSalaryBdt &&
+          incoming().recordedBy == existing().recordedBy &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['status', 'paidDate', 'paymentMethod', 'accountId', 'accountName', 'financeTxId', 'notes', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /notifications/{notificationId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if (isTenantStaff(tenantId) || isTenantFinance(tenantId) || isTenantAdmin(tenantId)) &&
+          isValidId(notificationId) && isValidTenantNotification(incoming()) &&
+          incoming().id == notificationId && incoming().tenantId == tenantId &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantMember(tenantId) && isValidId(notificationId) && isValidTenantNotification(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['readByUids', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(notificationId);
+      }
+
+      // =====================================================================
+      // Stage 6: Hifz/Nazera, Hostel/Mess, Automation, Online Payments & Portal
+      // =====================================================================
+      match /hifz_logs/{logId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAcademicStaff(tenantId) && isValidId(logId) && isValidHifzDailyLog(incoming()) &&
+          incoming().id == logId && incoming().tenantId == tenantId &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantAcademicStaff(tenantId) && isValidId(logId) && isValidHifzDailyLog(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().studentId == existing().studentId &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['logDate', 'trackType', 'paraNo', 'sabaqDetail', 'sabaqLines', 'sabqiDetail', 'amukhtaDetail', 'lokmaCount', 'qualityGrade', 'ustadRemarks', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(logId);
+      }
+
+      match /hifz_evaluations/{evalId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAcademicStaff(tenantId) && isValidId(evalId) && isValidHifzEvaluation(incoming()) &&
+          incoming().id == evalId && incoming().tenantId == tenantId &&
+          incoming().evaluatedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantAcademicStaff(tenantId) && isValidId(evalId) && isValidHifzEvaluation(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().studentId == existing().studentId &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['completedParas', 'totalLogsCount', 'totalLokmaCount', 'averageLinesPerDay', 'overallGrade', 'ustadComment', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(evalId);
+      }
+
+      match /hostel_rooms/{roomId} {
+        allow get, list: if isTenantStaff(tenantId) || isTenantAdmin(tenantId);
+        allow create: if isTenantAdmin(tenantId) && isValidId(roomId) && isValidHostelRoom(incoming()) &&
+          isCreateMeta(roomId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(roomId) && isValidHostelRoom(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['roomNo', 'buildingName', 'floorLabel', 'capacity', 'roomType', 'monthlySeatRentBdt', 'isActive', 'notes', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(roomId);
+      }
+
+      match /hostel_allocations/{allocationId} {
+        allow get, list: if isTenantStaff(tenantId) || isTenantFinance(tenantId) || isTenantAdmin(tenantId);
+        allow create: if (isTenantAdmin(tenantId) || isTenantStaff(tenantId)) && isValidId(allocationId) && isValidHostelAllocation(incoming()) &&
+          isCreateMeta(allocationId, tenantId);
+        allow update: if (isTenantAdmin(tenantId) || isTenantStaff(tenantId)) && isValidId(allocationId) && isValidHostelAllocation(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().studentId == existing().studentId &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['roomId', 'roomNo', 'seatNo', 'boarderType', 'monthlyFeeBdt', 'endDate', 'status', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(allocationId);
+      }
+
+      match /mess_meals/{mealId} {
+        allow get, list: if isTenantStaff(tenantId) || isTenantFinance(tenantId) || isTenantAdmin(tenantId);
+        allow create: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(mealId) && isValidMessMealLog(incoming()) &&
+          incoming().id == mealId && incoming().tenantId == tenantId &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(mealId) && isValidMessMealLog(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().mealDate == existing().mealDate &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['paidBoarderCount', 'lillahBoarderCount', 'staffGuestCount', 'breakfastCount', 'lunchCount', 'dinnerCount', 'totalMeals', 'notes', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(mealId);
+      }
+
+      match /mess_expenses/{expenseId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId) || isTenantStaff(tenantId);
+        allow create: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId) || isTenantStaff(tenantId)) && isValidId(expenseId) && isValidMessExpense(incoming()) &&
+          incoming().id == expenseId && incoming().tenantId == tenantId &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId)) && isValidId(expenseId) && isValidMessExpense(incoming()) &&
+          isUpdateMeta() &&
+          onlyKeys(['itemSummary', 'category', 'vendorName', 'amountBdt', 'paymentMethod', 'notes', 'financeTxId', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /automation_settings/{docId} {
+        allow get, list: if isTenantAdmin(tenantId) || isTenantFinance(tenantId) || isTenantStaff(tenantId);
+        allow create: if isTenantAdmin(tenantId) && isValidId(docId) && isValidAutomationSettings(incoming()) &&
+          incoming().id == docId && incoming().tenantId == tenantId &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isTenantAdmin(tenantId) && isValidId(docId) && isValidAutomationSettings(incoming()) &&
+          isUpdateMeta() &&
+          incoming().updatedBy == request.auth.uid &&
+          onlyKeys(['senderName', 'smsEnabled', 'whatsappEnabled', 'emailEnabled', 'autoAbsenceAlert', 'autoFeeReminder', 'autoExamResultAlert', 'autoDonationReceipt', 'templates', 'updatedBy', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /communication_logs/{logId} {
+        allow get, list: if isTenantAdmin(tenantId) || isTenantFinance(tenantId) || isTenantStaff(tenantId);
+        allow create: if (isTenantAdmin(tenantId) || isTenantFinance(tenantId) || isTenantStaff(tenantId)) && isValidId(logId) && isValidCommunicationLog(incoming()) &&
+          incoming().id == logId && incoming().tenantId == tenantId &&
+          incoming().sentBy == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /payment_gateway_config/{docId} {
+        allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if (isTenantAdmin(tenantId) || isTenantFinance(tenantId)) && isValidId(docId) && isValidPaymentGatewayConfig(incoming()) &&
+          incoming().id == docId && incoming().tenantId == tenantId &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if (isTenantAdmin(tenantId) || isTenantFinance(tenantId)) && isValidId(docId) && isValidPaymentGatewayConfig(incoming()) &&
+          isUpdateMeta() &&
+          incoming().updatedBy == request.auth.uid &&
+          onlyKeys(['mode', 'bkashEnabled', 'bkashMerchantNo', 'nagadEnabled', 'nagadMerchantNo', 'rocketEnabled', 'rocketMerchantNo', 'sslcommerzEnabled', 'sslcommerzLabel', 'publicDonationEnabled', 'studentOnlineFeeEnabled', 'autoReceiptEnabled', 'instructionsBn', 'updatedBy', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /online_payments/{paymentId} {
+        allow get, list: if isTenantFinance(tenantId) || isTenantAdmin(tenantId) ||
+          (isTenantMember(tenantId) && existing().createdBy == request.auth.uid) ||
+          (isTenantMember(tenantId) && 'studentId' in existing() && isLinkedPortalStudent(tenantId, existing().studentId));
+        allow create: if isValidId(paymentId) && isValidOnlinePaymentRecord(incoming()) &&
+          isCreateMeta(paymentId, tenantId) && (
+            isTenantFinance(tenantId) ||
+            (
+              isTenantMember(tenantId) &&
+              incoming().purpose == 'student_fee' &&
+              incoming().createdBy == request.auth.uid &&
+              incoming().status in ['pending_verification', 'sandbox_completed'] &&
+              !('verifiedBy' in incoming()) &&
+              !('linkedFinanceTxId' in incoming())
+            ) ||
+            (
+              isTenantActiveAndPublic(tenantId) &&
+              incoming().purpose == 'donation' &&
+              incoming().status in ['pending_verification', 'sandbox_completed'] &&
+              !('verifiedBy' in incoming()) &&
+              !('linkedFinanceTxId' in incoming()) &&
+              !('linkedDonationId' in incoming())
+            )
+          );
+        allow update: if (isTenantFinance(tenantId) || isTenantAdmin(tenantId)) && isValidId(paymentId) && isValidOnlinePaymentRecord(incoming()) &&
+          incoming().id == existing().id && incoming().tenantId == existing().tenantId &&
+          incoming().orderRef == existing().orderRef &&
+          incoming().amountBdt == existing().amountBdt &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['status', 'gatewayTrxId', 'linkedFinanceTxId', 'linkedDonationId', 'linkedFeePaymentId', 'verifiedBy', 'notes', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /portal_links/{userUid} {
+        allow get: if isValidId(userUid) && (
+          (isTenantMember(tenantId) && request.auth.uid == userUid) ||
+          isTenantAdmin(tenantId) ||
+          isTenantStaff(tenantId) ||
+          isPlatformAdmin()
+        );
+        allow list: if isTenantAdmin(tenantId) || isTenantStaff(tenantId) || isPlatformAdmin();
+        allow create: if (isTenantAdmin(tenantId) || isTenantStaff(tenantId)) && isValidId(userUid) && isValidPortalStudentLink(incoming()) &&
+          incoming().id == userUid && incoming().userUid == userUid && incoming().tenantId == tenantId &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if (isTenantAdmin(tenantId) || isTenantStaff(tenantId)) && isValidId(userUid) && isValidPortalStudentLink(incoming()) &&
+          incoming().id == existing().id && incoming().userUid == existing().userUid && incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          onlyKeys(['roleKey', 'studentIds', 'displayName', 'updatedAt']);
+        allow delete: if isTenantAdmin(tenantId) && isValidId(userUid);
+      }
+
+      // Stage 7: QR Documents, Kutubkhana, Darul Ifta, Alumni & Multi-Branch
+      match /issued_documents/{docId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().isRevoked != true) || isTenantMember(tenantId) || isPlatformAdmin();
+        allow create: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(docId) && isValidIssuedDocument(incoming()) && isCreateMeta(docId, tenantId) && incoming().issuedBy == request.auth.uid;
+        allow update: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(docId) && isValidIssuedDocument(incoming()) && isUpdateMeta() && onlyKeys(['isRevoked', 'revokedReason', 'remarks', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /library_books/{bookId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(bookId) && isValidLibraryBook(incoming()) && isCreateMeta(bookId, tenantId);
+        allow update: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(bookId) && isValidLibraryBook(incoming()) && isUpdateMeta();
+        allow delete: if isTenantAdmin(tenantId) && isValidId(bookId);
+      }
+
+      match /library_issues/{issueId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(issueId) && isValidLibraryIssue(incoming()) && isCreateMeta(issueId, tenantId) && incoming().issuedBy == request.auth.uid;
+        allow update: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(issueId) && isValidLibraryIssue(incoming()) && isUpdateMeta();
+        allow delete: if isTenantAdmin(tenantId) && isValidId(issueId);
+      }
+
+      match /fatwa_questions/{fatwaId} {
+        allow get, list: if (isTenantActiveAndPublic(tenantId) && existing().status == 'published') || isTenantStaff(tenantId) || isTenantAdmin(tenantId) || isPlatformAdmin();
+        allow create: if isValidId(fatwaId) && isValidFatwa(incoming()) && isCreateMeta(fatwaId, tenantId) && (
+          isTenantStaff(tenantId) || isTenantAdmin(tenantId) ||
+          (isTenantActiveAndPublic(tenantId) && incoming().status == 'submitted' && !('answerText' in incoming()) && !('reviewedBy' in incoming()) && !('fatwaNo' in incoming()))
+        );
+        allow update: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(fatwaId) && isValidFatwa(incoming()) && isUpdateMeta();
+        allow delete: if isTenantAdmin(tenantId) && isValidId(fatwaId);
+      }
+
+      match /alumni_records/{alumniId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(alumniId) && isValidAlumni(incoming()) && isCreateMeta(alumniId, tenantId);
+        allow update: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(alumniId) && isValidAlumni(incoming()) && isUpdateMeta();
+        allow delete: if isTenantAdmin(tenantId) && isValidId(alumniId);
+      }
+
+      match /alumni_events/{eventId} {
+        allow get, list: if isTenantMember(tenantId) || (isTenantActiveAndPublic(tenantId) && existing().isPublic == true);
+        allow create: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(eventId) && isValidAlumniEvent(incoming()) && isCreateMeta(eventId, tenantId);
+        allow update: if (isTenantStaff(tenantId) || isTenantAdmin(tenantId)) && isValidId(eventId) && isValidAlumniEvent(incoming()) && isUpdateMeta();
+        allow delete: if isTenantAdmin(tenantId) && isValidId(eventId);
+      }
+
+      match /madrasa_branches/{branchId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantAdmin(tenantId) && isValidId(branchId) && isValidBranch(incoming()) && isCreateMeta(branchId, tenantId);
+        allow update: if isTenantAdmin(tenantId) && isValidId(branchId) && isValidBranch(incoming()) && isUpdateMeta();
+        allow delete: if isTenantAdmin(tenantId) && isValidId(branchId);
+      }
+    }
+
+    // Tenant Memberships (Deterministic ID: {tenantId}_{userId})
+    match /tenant_memberships/{membershipId} {
+      allow get: if isValidId(membershipId) && isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        isTenantMember(existing().tenantId) ||
+        isPlatformAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        isPlatformAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(membershipId) &&
+        isValidMembership(incoming()) &&
+        incoming().id == membershipId &&
+        membershipId == (incoming().tenantId + '_' + incoming().userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          isTenantAdmin(incoming().tenantId) ||
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().roleKey == 'muhtamim' &&
+            incoming().status == 'active' &&
+            existsAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId)) &&
+            getAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId)).data.ownerUid == request.auth.uid
+          )
+        );
+      allow update: if isVerified() &&
+        isValidId(membershipId) &&
+        isValidMembership(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().tenantId == existing().tenantId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isPlatformAdmin() || isTenantAdmin(existing().tenantId)) &&
+        onlyKeys(['roleKey', 'customRoleId', 'customRoleName', 'permissions', 'status', 'displayName', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(membershipId) && (
+        isPlatformAdmin() ||
+        (isTenantAdmin(existing().tenantId) && existing().userId != request.auth.uid)
+      );
+    }
+
+    // RBAC Catalog: System Roles
+    match /roles/{roleId} {
+      allow get: if isSignedIn() && (
+        existing().tenantId == 'system' ||
+        isTenantMember(existing().tenantId) ||
+        isPlatformAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().tenantId == 'system' ||
+        isPlatformAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(roleId) &&
+        isValidRole(incoming()) &&
+        incoming().id == roleId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          (incoming().tenantId != 'system' && incoming().isSystem == false && isTenantAdmin(incoming().tenantId))
+        );
+      allow update: if isVerified() &&
+        isValidId(roleId) &&
+        isValidRole(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().tenantId == existing().tenantId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isPlatformAdmin() || (existing().isSystem == false && isTenantAdmin(existing().tenantId))) &&
+        onlyKeys(['baseCategory', 'nameEn', 'nameBn', 'nameAr', 'description', 'permissions', 'updatedAt']);
+      allow delete: if isPlatformAdmin() && isValidId(roleId) && existing().isSystem == false;
+    }
+
+    // RBAC Catalog: Permissions
+    match /permissions/{permissionId} {
+      allow get, list: if isSignedIn();
+      allow create: if isPlatformAdmin() &&
+        isValidId(permissionId) &&
+        isValidPermission(incoming()) &&
+        incoming().id == permissionId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isPlatformAdmin() &&
+        isValidId(permissionId) &&
+        isValidPermission(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        onlyKeys(['description', 'updatedAt']);
+      allow delete: if isPlatformAdmin() && isValidId(permissionId);
+    }
+
+    // RBAC Catalog: Role Permissions
+    match /role_permissions/{id} {
+      allow get: if isSignedIn() && (
+        existing().tenantId == 'system' ||
+        isTenantMember(existing().tenantId) ||
+        isPlatformAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().tenantId == 'system' ||
+        isPlatformAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(id) &&
+        isValidRolePermission(incoming()) &&
+        incoming().id == id &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          (incoming().tenantId != 'system' && isTenantAdmin(incoming().tenantId))
+        );
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(id) && (
+        isPlatformAdmin() ||
+        (existing().tenantId != 'system' && isTenantAdmin(existing().tenantId))
+      );
+    }
+
+    // RBAC Catalog: User Roles
+    match /user_roles/{id} {
+      allow get: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        isTenantAdmin(existing().tenantId) ||
+        isPlatformAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        isPlatformAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(id) &&
+        isValidUserRole(incoming()) &&
+        incoming().id == id &&
+        incoming().assignedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          isTenantAdmin(incoming().tenantId) ||
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().roleKey == 'muhtamim' &&
+            existsAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId)) &&
+            getAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId)).data.ownerUid == request.auth.uid
+          )
+        );
+      allow update: if isVerified() &&
+        isValidId(id) &&
+        isValidUserRole(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().tenantId == existing().tenantId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isPlatformAdmin() || isTenantAdmin(existing().tenantId)) &&
+        onlyKeys(['roleKey', 'assignedBy', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(id) && (isPlatformAdmin() || isTenantAdmin(existing().tenantId));
+    }
+
+    // Tenant Settings
+    match /tenant_settings/{tenantId} {
+      allow get: if isValidId(tenantId) && (
+        isTenantActiveAndPublic(tenantId) ||
+        isTenantMember(tenantId) ||
+        isPlatformAdmin()
+      );
+      allow list: if isPlatformAdmin();
+      allow create: if isVerified() &&
+        isValidId(tenantId) &&
+        isValidTenantSettings(incoming()) &&
+        incoming().tenantId == tenantId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          isTenantAdmin(tenantId) ||
+          (
+            existsAfter(/databases/$(database)/documents/tenants/$(tenantId)) &&
+            getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+          )
+        );
+      allow update: if isVerified() &&
+        isValidId(tenantId) &&
+        isValidTenantSettings(incoming()) &&
+        incoming().tenantId == existing().tenantId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isPlatformAdmin() || isTenantAdmin(tenantId)) &&
+        onlyKeys(['academicYear', 'currency', 'timezone', 'defaultPublicLocale', 'admissionsOpen', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Platform-wide Audit Logs (Immutable, Append-Only)
+    match /audit_logs/{logId} {
+      allow get: if isVerified() && (
+        isPlatformAdmin() ||
+        isTenantAdmin(existing().tenantId)
+      );
+      allow list: if isPlatformAdmin();
+      allow create: if isVerified() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time && (
+          isPlatformAdmin() ||
+          isTenantMember(incoming().tenantId) ||
+          incoming().tenantId == 'auth' ||
+          (
+            existsAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId)) &&
+            getAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId)).data.ownerUid == request.auth.uid
+          )
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Tenant Subscriptions (Non-Billing Architecture Readiness)
+    match /tenant_subscriptions/{tenantId} {
+      allow get: if isValidId(tenantId) && (isTenantMember(tenantId) || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create: if isVerified() && isValidId(tenantId) && isValidTenantSubscription(incoming()) &&
+        incoming().id == tenantId && incoming().tenantId == tenantId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          isTenantAdmin(tenantId) ||
+          (
+            existsAfter(/databases/$(database)/documents/tenants/$(tenantId)) &&
+            getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+          )
+        );
+      allow update: if isVerified() && isValidId(tenantId) && isValidTenantSubscription(incoming()) &&
+        isUpdateMeta() &&
+        incoming().updatedBy == request.auth.uid &&
+        (isPlatformAdmin() || isTenantAdmin(tenantId)) &&
+        onlyKeys(['planId', 'status', 'billingCycle', 'trialEndsAt', 'currentPeriodStart', 'currentPeriodEnd', 'notes', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}
