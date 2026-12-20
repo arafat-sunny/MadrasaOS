@@ -21,6 +21,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import {authFetch} from '../../lib/firebase.ts';
+import {parseJsonOrUnavailable} from '../../lib/apiClient.ts';
+import {validateFinanceOperation} from '../../lib/erpMath.ts';
 import {computeFinancialSummary} from '../../lib/erpMath.ts';
 import {
   createFeeStructure,
@@ -357,14 +359,49 @@ export const FinanceSuiteManager: React.FC<FinanceSuiteManagerProps> = ({
   );
 
   const callServerValidateFinance = async (payload: Record<string, unknown>) => {
-    const res = await authFetch(`/api/tenants/${tenantId}/finance/validate-transaction`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', 'x-tenant-id': tenantId},
-      body: JSON.stringify({membership, ...payload}),
+    try {
+      const res = await authFetch(`/api/tenants/${tenantId}/finance/validate-transaction`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'x-tenant-id': tenantId},
+        body: JSON.stringify({membership, ...payload}),
+      });
+      const parsed = await parseJsonOrUnavailable<{valid?: boolean; error?: string}>(res);
+      if (parsed.available) {
+        if (!res.ok || !parsed.data.valid) {
+          throw new Error(parsed.data.error || 'Server finance validation rejected this request.');
+        }
+        return;
+      }
+    } catch (err) {
+      if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+        throw err;
+      }
+    }
+    const rawOp = String(payload.operation || 'income');
+    const operation: 'income' | 'expense' | 'transfer' | 'fee_payment' | 'donation' | 'payroll_payment' | 'reversal' =
+      rawOp === 'expense' ||
+      rawOp === 'transfer' ||
+      rawOp === 'fee_payment' ||
+      rawOp === 'donation' ||
+      rawOp === 'payroll_payment' ||
+      rawOp === 'reversal'
+        ? rawOp
+        : rawOp === 'payroll'
+          ? 'payroll_payment'
+          : 'income';
+    const localCheck = validateFinanceOperation({
+      operation,
+      amountBdt: Number(payload.amountBdt || 0),
+      category: typeof payload.category === 'string' ? payload.category : undefined,
+      fromAccountId: typeof payload.fromAccountId === 'string' ? payload.fromAccountId : undefined,
+      toAccountId: typeof payload.toAccountId === 'string' ? payload.toAccountId : undefined,
+      fromAccountBalance:
+        typeof payload.fromAccountBalance === 'number' ? payload.fromAccountBalance : undefined,
+      reversalReason:
+        typeof payload.reversalReason === 'string' ? payload.reversalReason : undefined,
     });
-    const data = (await res.json()) as {valid?: boolean; error?: string};
-    if (!res.ok || !data.valid) {
-      throw new Error(data.error || 'Server finance validation rejected this request.');
+    if (!localCheck.valid) {
+      throw new Error(localCheck.error || 'Finance validation rejected this request.');
     }
   };
 

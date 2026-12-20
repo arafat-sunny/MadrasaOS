@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import type {User as FirebaseUser} from 'firebase/auth';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase.ts';
+import {parseJsonOrUnavailable} from '../lib/apiClient.ts';
 import type {
   AlumniEvent,
   AlumniRecord,
@@ -76,8 +77,10 @@ export async function issueDocumentWithQr(
       body: JSON.stringify({docType: data.docType}),
     });
     if (res.ok) {
-      const json = (await res.json()) as {verificationCode?: string};
-      if (json.verificationCode) verificationCode = json.verificationCode;
+      const parsed = await parseJsonOrUnavailable<{verificationCode?: string}>(res);
+      if (parsed.available && parsed.data?.verificationCode) {
+        verificationCode = parsed.data.verificationCode;
+      }
     }
   } catch {
     // Fallback to client random ref when offline
@@ -353,21 +356,35 @@ export async function submitPublicFatwaQuestion(params: {
   questionText: string;
   honeypot?: string;
 }): Promise<string> {
-  const res = await fetch(
-    `/api/public/tenants/${encodeURIComponent(params.tenantId)}/fatwa/validate`,
-    {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        category: params.category,
-        questionTitle: params.questionTitle,
-        questionText: params.questionText,
-        website: params.honeypot || '',
-      }),
-    },
-  );
-  const check = await res.json();
-  if (!res.ok) throw new Error(check.error || 'Could not submit question.');
+  if (params.honeypot && params.honeypot.trim().length > 0) {
+    throw new Error('Invalid submission.');
+  }
+  try {
+    const res = await fetch(
+      `/api/public/tenants/${encodeURIComponent(params.tenantId)}/fatwa/validate`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          category: params.category,
+          questionTitle: params.questionTitle,
+          questionText: params.questionText,
+          website: params.honeypot || '',
+        }),
+      },
+    );
+    const parsed = await parseJsonOrUnavailable<{error?: string}>(res);
+    if (parsed.available && !res.ok) {
+      throw new Error(parsed.data.error || 'Could not submit question.');
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
+  }
+  if (params.questionTitle.trim().length < 3 || params.questionText.trim().length < 10) {
+    throw new Error('Please enter a clear question title and detailed description.');
+  }
 
   const fatwaId = makeId('ftw');
   try {

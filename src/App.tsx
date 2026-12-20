@@ -9,6 +9,7 @@ import {
   logOut,
   resendVerificationEmail,
 } from './lib/firebase.ts';
+import {parseJsonOrUnavailable} from './lib/apiClient.ts';
 import {parseMadrasaHostContext} from './lib/rbac.ts';
 import {
   fetchTenantById,
@@ -128,9 +129,9 @@ export default function App() {
       let serverAdmin = profile.isPlatformAdmin;
       try {
         const res = await authFetch('/api/auth/session');
-        if (res.ok) {
-          const session = (await res.json()) as {isPlatformAdmin?: boolean};
-          serverAdmin = Boolean(session.isPlatformAdmin);
+        const parsed = await parseJsonOrUnavailable<{isPlatformAdmin?: boolean}>(res);
+        if (parsed.available && res.ok && typeof parsed.data?.isPlatformAdmin === 'boolean') {
+          serverAdmin = parsed.data.isPlatformAdmin;
         }
       } catch {
         // Fallback to verified profile flag if session check fails transiently

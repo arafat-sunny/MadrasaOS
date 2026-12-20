@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {useI18n} from '../i18n/I18nContext.tsx';
 import {authFetch} from '../lib/firebase.ts';
+import {parseJsonOrUnavailable, validateSlugLocally} from '../lib/apiClient.ts';
 import {sanitizeSafeUrl} from '../lib/rbac.ts';
 import {
   fetchCmsPosts,
@@ -45,6 +46,11 @@ import type {
 import {LanguageSwitcher, TableSkeleton} from './UIPrimitives.tsx';
 import {PWAInstallButton} from './PWAInstallButton.tsx';
 import {MadrasaWebsiteRenderer} from './MadrasaWebsiteRenderer.tsx';
+import heroCourtyardImg from '../assets/images/hero_madrasa_courtyard_1797689168716.jpg';
+import heroMosqueImg from '../assets/images/hero_madrasa_mosque_1797689171195.jpg';
+import heroStudyhallImg from '../assets/images/hero_madrasa_studyhall_1797689170046.jpg';
+import heroLibraryImg from '../assets/images/hero_madrasa_library_1797689168261.jpg';
+import heroCampusImg from '../assets/images/madrasa_hero_campus_1797559458637.jpg';
 
 interface PlanSpec {
   id: string;
@@ -75,7 +81,7 @@ const HERO_SLIDES: Array<{
   label: {bn: string; ar: string; en: string};
 }> = [
   {
-    src: '/src/assets/images/hero_madrasa_courtyard_1797689168716.jpg',
+    src: heroCourtyardImg,
     alt: 'Grand Qawmi madrasa arched courtyard at golden hour',
     label: {
       bn: 'মাদ্রাসা প্রাঙ্গণ ও খিলান',
@@ -84,7 +90,7 @@ const HERO_SLIDES: Array<{
     },
   },
   {
-    src: '/src/assets/images/hero_madrasa_mosque_1797689171195.jpg',
+    src: heroMosqueImg,
     alt: 'White and emerald madrasa campus mosque reflected at dawn',
     label: {
       bn: 'জামে মসজিদ ও প্রাঙ্গণ',
@@ -93,7 +99,7 @@ const HERO_SLIDES: Array<{
     },
   },
   {
-    src: '/src/assets/images/hero_madrasa_studyhall_1797689170046.jpg',
+    src: heroStudyhallImg,
     alt: 'Sunlit madrasa study hall with wooden rehal stands on emerald carpets',
     label: {
       bn: 'দরসগাহ ও হিফজখানা',
@@ -102,7 +108,7 @@ const HERO_SLIDES: Array<{
     },
   },
   {
-    src: '/src/assets/images/hero_madrasa_library_1797689168261.jpg',
+    src: heroLibraryImg,
     alt: 'Traditional sunlit Kutubkhana library with classical Arabic kitabs',
     label: {
       bn: 'কুতুবখানা (লাইব্রেরি)',
@@ -111,7 +117,7 @@ const HERO_SLIDES: Array<{
     },
   },
   {
-    src: '/src/assets/images/madrasa_hero_campus_1797559458637.jpg',
+    src: heroCampusImg,
     alt: 'Architectural campus of a modern Qawmi Madrasa in Bangladesh',
     label: {
       bn: 'মারকায ক্যাম্পাস',
@@ -218,7 +224,10 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
   useEffect(() => {
     void loadDirectory();
     fetch('/api/plans')
-      .then((r) => (r.ok ? r.json() : {plans: []}))
+      .then(async (r) => {
+        const parsed = await parseJsonOrUnavailable<{plans?: PlanSpec[]}>(r);
+        return parsed.available && r.ok ? parsed.data : {plans: []};
+      })
       .then((data) => setPlans(data.plans || []))
       .catch(() => setPlans([]));
   }, [loadDirectory]);
@@ -371,18 +380,42 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
 
     setRegSubmitting(true);
     try {
-      const validateRes = await authFetch('/api/tenants/validate-slug', {
-        method: 'POST',
-        body: JSON.stringify({slug}),
-      });
-      const validateData = await validateRes.json();
-      if (!validateRes.ok || !validateData.valid) {
-        onNotify('error', validateData.error || 'Invalid portal slug.');
-        setRegSubmitting(false);
-        return;
+      let validatedSlug = '';
+      try {
+        const validateRes = await authFetch('/api/tenants/validate-slug', {
+          method: 'POST',
+          body: JSON.stringify({slug}),
+        });
+        const parsed = await parseJsonOrUnavailable<{valid?: boolean; slug?: string; error?: string}>(
+          validateRes,
+        );
+        if (parsed.available) {
+          if (!validateRes.ok || !parsed.data.valid || !parsed.data.slug) {
+            onNotify('error', parsed.data.error || 'Invalid portal slug.');
+            setRegSubmitting(false);
+            return;
+          }
+          validatedSlug = parsed.data.slug;
+        } else {
+          const localCheck = validateSlugLocally(slug);
+          if (!localCheck.valid || !localCheck.slug) {
+            onNotify('error', localCheck.error || 'Invalid portal slug.');
+            setRegSubmitting(false);
+            return;
+          }
+          validatedSlug = localCheck.slug;
+        }
+      } catch {
+        const localCheck = validateSlugLocally(slug);
+        if (!localCheck.valid || !localCheck.slug) {
+          onNotify('error', localCheck.error || 'Invalid portal slug.');
+          setRegSubmitting(false);
+          return;
+        }
+        validatedSlug = localCheck.slug;
       }
 
-      if (madrasas.some((m) => m.slug === validateData.slug)) {
+      if (madrasas.some((m) => m.slug === validatedSlug)) {
         onNotify('error', 'This portal slug is already in use by another madrasa.');
         setRegSubmitting(false);
         return;
@@ -393,7 +426,7 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
         nameEn,
         nameBn,
         nameAr,
-        slug: validateData.slug,
+        slug: validatedSlug,
         institutionType,
         district: district || 'Dhaka',
         upazila,
@@ -428,25 +461,46 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
     website_hp: string;
   }) => {
     if (!activeMadrasa) return;
-    const valRes = await fetch(`/api/public/tenants/${activeMadrasa.id}/validate-inquiry`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(input),
-    });
-    const valPayload = (await valRes.json().catch(() => ({}))) as {
-      valid?: boolean;
-      error?: string;
-      sanitized?: {
-        senderName: string;
-        phone: string;
-        subject: string;
-        message: string;
-      };
-    };
-    if (!valRes.ok || !valPayload.valid || !valPayload.sanitized) {
-      throw new Error(valPayload.error || 'Please check your inquiry fields and try again.');
+    if (input.website_hp && input.website_hp.trim().length > 0) {
+      throw new Error('Invalid submission.');
     }
-    await submitPublicInquiry(activeMadrasa.id, valPayload.sanitized);
+    try {
+      const valRes = await fetch(`/api/public/tenants/${activeMadrasa.id}/validate-inquiry`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(input),
+      });
+      const parsed = await parseJsonOrUnavailable<{
+        valid?: boolean;
+        error?: string;
+        sanitized?: {
+          senderName: string;
+          phone: string;
+          subject: string;
+          message: string;
+        };
+      }>(valRes);
+      if (parsed.available) {
+        if (!valRes.ok || !parsed.data.valid || !parsed.data.sanitized) {
+          throw new Error(parsed.data.error || 'Please check your inquiry fields and try again.');
+        }
+        await submitPublicInquiry(activeMadrasa.id, parsed.data.sanitized);
+        return;
+      }
+    } catch (err) {
+      if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+        throw err;
+      }
+    }
+    if (!input.senderName.trim() || !input.phone.trim() || input.message.trim().length < 5) {
+      throw new Error('Please check your inquiry fields and try again.');
+    }
+    await submitPublicInquiry(activeMadrasa.id, {
+      senderName: input.senderName.trim().slice(0, 120),
+      phone: input.phone.trim().slice(0, 30),
+      subject: input.subject.trim().slice(0, 160),
+      message: input.message.trim().slice(0, 2000),
+    });
   };
 
   // =========================================================================

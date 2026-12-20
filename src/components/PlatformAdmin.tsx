@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {useI18n} from '../i18n/I18nContext.tsx';
 import {authFetch} from '../lib/firebase.ts';
+import {parseJsonOrUnavailable} from '../lib/apiClient.ts';
 import {
   fetchAllPlatformUsers,
   fetchAllTenants,
@@ -202,12 +203,16 @@ export const PlatformAdmin: React.FC<PlatformAdminProps> = ({
         if (pSettings.supportEmail) setSupportEmail(pSettings.supportEmail);
       }
       if (secRes && secRes.ok) {
-        const json = (await secRes.json()) as {events?: SecurityEventItem[]};
-        setSecurityEvents(json.events ?? []);
+        const parsed = await parseJsonOrUnavailable<{events?: SecurityEventItem[]}>(secRes);
+        if (parsed.available) {
+          setSecurityEvents(parsed.data?.events ?? []);
+        }
       }
       if (healthRes && healthRes.ok) {
-        const hJson = (await healthRes.json()) as SystemHealthInfo;
-        setSystemHealth(hJson);
+        const parsed = await parseJsonOrUnavailable<SystemHealthInfo>(healthRes);
+        if (parsed.available && parsed.data) {
+          setSystemHealth(parsed.data);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load platform administration data.');

@@ -17,10 +17,14 @@ import {
 import type {User as FirebaseUser} from 'firebase/auth';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase.ts';
 import {
+  calculateExamResults,
   DEFAULT_QAWMI_GRADING_BANDS,
+  detectRoutineConflict,
+  type ExamCalculationOutput,
   resolveGradeBand,
   sanitizeIdToken,
 } from '../lib/erpMath.ts';
+import {parseJsonOrUnavailable} from '../lib/apiClient.ts';
 import {sanitizeSafeUrl} from '../lib/rbac.ts';
 import {logTenantAudit} from './firestoreService.ts';
 import type {
@@ -1785,27 +1789,57 @@ export async function callCalculateExamResultsApi(params: {
   examination: Examination;
   gradingScale?: GradingScale;
   markEntries: ExamMarkEntry[];
-}) {
-  const token = await params.fbUser.getIdToken();
-  const res = await fetch(`/api/tenants/${params.tenantId}/exams/calculate-results`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      'x-tenant-id': params.tenantId,
-    },
-    body: JSON.stringify({
-      membership: params.membership,
-      examination: params.examination,
-      gradingScale: params.gradingScale,
-      markEntries: params.markEntries,
-    }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Failed to calculate exam results.');
+}): Promise<ExamCalculationOutput & {computedBy?: string; actorUid?: string; tenantId?: string}> {
+  try {
+    const token = await params.fbUser.getIdToken();
+    const res = await fetch(`/api/tenants/${params.tenantId}/exams/calculate-results`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'x-tenant-id': params.tenantId,
+      },
+      body: JSON.stringify({
+        membership: params.membership,
+        examination: params.examination,
+        gradingScale: params.gradingScale,
+        markEntries: params.markEntries,
+      }),
+    });
+    const parsed = await parseJsonOrUnavailable<
+      ExamCalculationOutput & {computedBy?: string; actorUid?: string; tenantId?: string; error?: string}
+    >(res);
+    if (parsed.available) {
+      if (!res.ok) {
+        throw new Error(parsed.data?.error || 'Failed to calculate exam results.');
+      }
+      return parsed.data;
+    }
+  } catch (err) {
+    if (err instanceof Error && !/fetch|network|json|unexpected token/i.test(err.message)) {
+      throw err;
+    }
   }
-  return data;
+
+  // Static-host fallback using identical shared calculation logic
+  if (!params.examination?.id || params.examination.tenantId !== params.tenantId) {
+    throw new Error('Invalid examination payload for tenant.');
+  }
+  if (params.gradingScale && params.gradingScale.tenantId !== params.tenantId) {
+    throw new Error('Forbidden: Cross-tenant grading scale mismatch.');
+  }
+  const safeMarks = params.markEntries.filter((m) => m && m.tenantId === params.tenantId);
+  const calculated = calculateExamResults({
+    examination: params.examination,
+    gradingScale: params.gradingScale,
+    markEntries: safeMarks,
+  });
+  return {
+    computedBy: 'client',
+    actorUid: params.fbUser.uid,
+    tenantId: params.tenantId,
+    ...calculated,
+  };
 }
 
 export async function callValidateRoutineConflictApi(params: {
@@ -1824,31 +1858,55 @@ export async function callValidateRoutineConflictApi(params: {
   };
   existingSlots: ClassRoutineSlot[];
 }): Promise<{hasConflict: boolean; conflicts: Array<{type: string; message: string}>}> {
-  const token = await params.fbUser.getIdToken();
-  const res = await fetch(`/api/tenants/${params.tenantId}/routines/validate-conflict`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      'x-tenant-id': params.tenantId,
-    },
-    body: JSON.stringify({
-      membership: params.membership,
-      candidate: params.candidate,
-      existingSlots: params.existingSlots,
-    }),
+  try {
+    const token = await params.fbUser.getIdToken();
+    const res = await fetch(`/api/tenants/${params.tenantId}/routines/validate-conflict`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'x-tenant-id': params.tenantId,
+      },
+      body: JSON.stringify({
+        membership: params.membership,
+        candidate: params.candidate,
+        existingSlots: params.existingSlots,
+      }),
+    });
+    const parsed = await parseJsonOrUnavailable<{
+      hasConflict?: boolean;
+      conflicts?: Array<{type: string; message: string}>;
+      error?: string;
+    }>(res);
+    if (parsed.available) {
+      if (res.status === 409) {
+        return {
+          hasConflict: true,
+          conflicts: Array.isArray(parsed.data?.conflicts)
+            ? parsed.data.conflicts
+            : [{type: 'conflict', message: 'Schedule conflict detected.'}],
+        };
+      }
+      if (!res.ok) {
+        throw new Error(parsed.data?.error || 'Failed to validate routine slot.');
+      }
+      return {
+        hasConflict: Boolean(parsed.data?.hasConflict),
+        conflicts: Array.isArray(parsed.data?.conflicts) ? parsed.data.conflicts : [],
+      };
+    }
+  } catch (err) {
+    if (err instanceof Error && !/fetch|network|json|unexpected token/i.test(err.message)) {
+      throw err;
+    }
+  }
+
+  // Static-host fallback using identical shared conflict detector
+  const safeSlots = params.existingSlots.filter((s) => s && s.tenantId === params.tenantId);
+  return detectRoutineConflict({
+    candidate: params.candidate,
+    existingSlots: safeSlots,
   });
-  const data = await res.json();
-  if (res.status === 409) {
-    return {
-      hasConflict: true,
-      conflicts: Array.isArray(data.conflicts) ? data.conflicts : [{type: 'conflict', message: 'Schedule conflict detected.'}],
-    };
-  }
-  if (!res.ok) {
-    throw new Error(data.error || 'Failed to validate routine slot.');
-  }
-  return data;
 }
 
 // Keep existing where import tree-clean

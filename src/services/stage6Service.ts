@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import type {User as FirebaseUser} from 'firebase/auth';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase.ts';
+import {parseJsonOrUnavailable} from '../lib/apiClient.ts';
 import type {
   AutomationSettings,
   AutomationTemplate,
@@ -90,13 +91,25 @@ export async function fetchIntegrationStatus(
   user: FirebaseUser,
   tenantId: string,
 ): Promise<IntegrationStatus> {
-  const res = await fetch(`/api/tenants/${encodeURIComponent(tenantId)}/integrations/status`, {
-    headers: await getBearerHeaders(user),
-  });
-  if (!res.ok) {
-    throw new Error('Failed to load integration readiness');
+  try {
+    const res = await fetch(`/api/tenants/${encodeURIComponent(tenantId)}/integrations/status`, {
+      headers: await getBearerHeaders(user),
+    });
+    const parsed = await parseJsonOrUnavailable<IntegrationStatus>(res);
+    if (parsed.available && res.ok) return parsed.data;
+  } catch {
+    // Fallback below on static hosting
   }
-  return (await res.json()) as IntegrationStatus;
+  return {
+    tenantId,
+    smsConfigured: false,
+    whatsappConfigured: false,
+    emailConfigured: false,
+    bkashConfigured: false,
+    nagadConfigured: false,
+    rocketConfigured: false,
+    sslcommerzConfigured: false,
+  };
 }
 
 export async function dispatchAutomationMessage(params: {
@@ -110,20 +123,40 @@ export async function dispatchAutomationMessage(params: {
   message: string;
   relatedEntityId?: string;
 }): Promise<CommunicationLog> {
-  const res = await fetch(`/api/tenants/${encodeURIComponent(params.tenantId)}/automation/dispatch`, {
-    method: 'POST',
-    headers: await getBearerHeaders(params.user),
-    body: JSON.stringify({
-      membership: params.membership,
-      channel: params.channel,
-      recipientName: params.recipientName,
-      recipientAddress: params.recipientAddress,
-      message: params.message,
-    }),
-  });
-  const payload = await res.json();
-  if (!res.ok && payload.status !== 'failed') {
-    throw new Error(payload.error || 'Dispatch failed');
+  let payload: {
+    status?: string;
+    error?: string;
+    providerMessageId?: string;
+    messagePreview?: string;
+    providerNote?: string;
+  } = {
+    status: 'simulated',
+    messagePreview: params.message.slice(0, 500),
+    providerNote: 'Logged locally (static host)',
+  };
+  try {
+    const res = await fetch(`/api/tenants/${encodeURIComponent(params.tenantId)}/automation/dispatch`, {
+      method: 'POST',
+      headers: await getBearerHeaders(params.user),
+      body: JSON.stringify({
+        membership: params.membership,
+        channel: params.channel,
+        recipientName: params.recipientName,
+        recipientAddress: params.recipientAddress,
+        message: params.message,
+      }),
+    });
+    const parsed = await parseJsonOrUnavailable<typeof payload>(res);
+    if (parsed.available) {
+      payload = parsed.data;
+      if (!res.ok && payload.status !== 'failed') {
+        throw new Error(payload.error || 'Dispatch failed');
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
   }
 
   const logId = makeId('comm');
@@ -770,26 +803,57 @@ export async function submitPublicOnlineDonation(params: {
   notes?: string;
   honeypot?: string;
 }): Promise<OnlinePaymentRecord> {
-  const res = await fetch(
-    `/api/public/tenants/${encodeURIComponent(params.tenantId)}/donations/checkout`,
-    {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        gateway: params.gateway,
-        donationCategory: params.donationCategory,
-        amountBdt: params.amountBdt,
-        payerName: params.payerName,
-        payerPhone: params.payerPhone,
-        mode: params.mode,
-        gatewayTrxId: params.gatewayTrxId || '',
-        website: params.honeypot || '',
-      }),
-    },
-  );
-  const checkout = await res.json();
-  if (!res.ok) {
-    throw new Error(checkout.error || 'Could not initiate online donation.');
+  if (params.honeypot && params.honeypot.trim().length > 0) {
+    throw new Error('Invalid submission.');
+  }
+  const amt = Math.round(Number(params.amountBdt));
+  if (!Number.isFinite(amt) || amt < 10 || amt > 5000000) {
+    throw new Error('Donation amount must be between 10 and 5,000,000 BDT.');
+  }
+  const refSuffix = `${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  let checkout: {
+    orderRef: string;
+    receiptNo: string;
+    amountBdt: number;
+    status: 'pending_verification' | 'sandbox_completed';
+    gatewayTrxId?: string;
+    error?: string;
+  } = {
+    orderRef: `ORD-${refSuffix}`,
+    receiptNo: `ONR-${refSuffix}`,
+    amountBdt: amt,
+    status: params.mode === 'sandbox' ? 'sandbox_completed' : 'pending_verification',
+    gatewayTrxId: params.gatewayTrxId?.trim() || undefined,
+  };
+  try {
+    const res = await fetch(
+      `/api/public/tenants/${encodeURIComponent(params.tenantId)}/donations/checkout`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          gateway: params.gateway,
+          donationCategory: params.donationCategory,
+          amountBdt: params.amountBdt,
+          payerName: params.payerName,
+          payerPhone: params.payerPhone,
+          mode: params.mode,
+          gatewayTrxId: params.gatewayTrxId || '',
+          website: params.honeypot || '',
+        }),
+      },
+    );
+    const parsed = await parseJsonOrUnavailable<typeof checkout>(res);
+    if (parsed.available) {
+      if (!res.ok) {
+        throw new Error(parsed.data.error || 'Could not initiate online donation.');
+      }
+      checkout = parsed.data;
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
   }
 
   const paymentId = makeId('onp');
@@ -834,22 +898,50 @@ export async function submitStudentOnlineFeePayment(params: {
   mode: 'sandbox' | 'manual_verify' | 'live';
   notes?: string;
 }): Promise<OnlinePaymentRecord> {
-  const res = await fetch(`/api/tenants/${encodeURIComponent(params.tenantId)}/payments/checkout`, {
-    method: 'POST',
-    headers: await getBearerHeaders(params.user),
-    body: JSON.stringify({
-      gateway: params.gateway,
-      amountBdt: params.amountBdt,
-      remainingBalance: params.invoice.balanceDueBdt,
-      invoiceId: params.invoice.id,
-      studentId: params.invoice.studentId,
-      mode: params.mode,
-      gatewayTrxId: params.gatewayTrxId || '',
-    }),
-  });
-  const checkout = await res.json();
-  if (!res.ok) {
-    throw new Error(checkout.error || 'Could not submit online fee payment.');
+  const feeAmt = Math.round(Number(params.amountBdt));
+  if (!Number.isFinite(feeAmt) || feeAmt <= 0 || feeAmt > params.invoice.balanceDueBdt) {
+    throw new Error('Payment amount exceeds remaining invoice balance.');
+  }
+  const feeSuffix = `${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  let checkout: {
+    orderRef: string;
+    receiptNo: string;
+    amountBdt: number;
+    status: 'pending_verification' | 'sandbox_completed';
+    gatewayTrxId?: string;
+    error?: string;
+  } = {
+    orderRef: `FEE-${feeSuffix}`,
+    receiptNo: `ONR-${feeSuffix}`,
+    amountBdt: feeAmt,
+    status: params.mode === 'sandbox' ? 'sandbox_completed' : 'pending_verification',
+    gatewayTrxId: params.gatewayTrxId?.trim() || undefined,
+  };
+  try {
+    const res = await fetch(`/api/tenants/${encodeURIComponent(params.tenantId)}/payments/checkout`, {
+      method: 'POST',
+      headers: await getBearerHeaders(params.user),
+      body: JSON.stringify({
+        gateway: params.gateway,
+        amountBdt: params.amountBdt,
+        remainingBalance: params.invoice.balanceDueBdt,
+        invoiceId: params.invoice.id,
+        studentId: params.invoice.studentId,
+        mode: params.mode,
+        gatewayTrxId: params.gatewayTrxId || '',
+      }),
+    });
+    const parsed = await parseJsonOrUnavailable<typeof checkout>(res);
+    if (parsed.available) {
+      if (!res.ok) {
+        throw new Error(parsed.data.error || 'Could not submit online fee payment.');
+      }
+      checkout = parsed.data;
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
   }
 
   const paymentId = makeId('onp');
@@ -894,18 +986,35 @@ export async function verifyOnlinePaymentAtomic(params: {
   existingTrxIds: string[];
   gatewayTrxId?: string;
 }): Promise<{financeTxId: string; linkedRecordId: string}> {
-  const verifyRes = await fetch(`/api/tenants/${encodeURIComponent(params.tenantId)}/payments/verify`, {
-    method: 'POST',
-    headers: await getBearerHeaders(params.user),
-    body: JSON.stringify({
-      membership: params.membership,
-      gatewayTrxId: params.gatewayTrxId || params.payment.gatewayTrxId || '',
-      existingTrxIds: params.existingTrxIds,
-    }),
-  });
-  const verifyPayload = await verifyRes.json();
-  if (!verifyRes.ok) {
-    throw new Error(verifyPayload.error || 'Payment verification failed.');
+  const candidateTrx = (params.gatewayTrxId || params.payment.gatewayTrxId || '').trim();
+  if (
+    candidateTrx &&
+    params.existingTrxIds.some((t) => t.trim().toLowerCase() === candidateTrx.toLowerCase())
+  ) {
+    throw new Error('This transaction ID has already been verified.');
+  }
+  let verifyPayload: {gatewayTrxId?: string; error?: string} = {gatewayTrxId: candidateTrx};
+  try {
+    const verifyRes = await fetch(`/api/tenants/${encodeURIComponent(params.tenantId)}/payments/verify`, {
+      method: 'POST',
+      headers: await getBearerHeaders(params.user),
+      body: JSON.stringify({
+        membership: params.membership,
+        gatewayTrxId: candidateTrx,
+        existingTrxIds: params.existingTrxIds,
+      }),
+    });
+    const parsed = await parseJsonOrUnavailable<typeof verifyPayload>(verifyRes);
+    if (parsed.available) {
+      if (!verifyRes.ok) {
+        throw new Error(parsed.data.error || 'Payment verification failed.');
+      }
+      verifyPayload = parsed.data;
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
   }
 
   const today = new Date().toISOString().split('T')[0];
