@@ -582,13 +582,53 @@ export async function updateMadrasaProfile(
     >
   >,
 ): Promise<void> {
-  const sanitized = {...updates};
+  const sanitized: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(updates)) {
+    if (v !== undefined) sanitized[k] = v;
+  }
   if ('logoUrl' in sanitized) {
-    const safe = sanitizeSafeUrl(sanitized.logoUrl);
-    if (safe) {
-      sanitized.logoUrl = safe;
+    const safe = sanitizeSafeUrl(sanitized.logoUrl as string);
+    sanitized.logoUrl = safe ? safe.slice(0, 500) : '';
+  }
+  if ('customDomain' in sanitized) {
+    sanitized.customDomain = String(sanitized.customDomain || '').trim().toLowerCase().slice(0, 160);
+  }
+  if ('nameEn' in sanitized) {
+    const val = String(sanitized.nameEn || '').trim().slice(0, 160);
+    if (val.length >= 2) sanitized.nameEn = val;
+    else delete sanitized.nameEn;
+  }
+  if ('nameBn' in sanitized) {
+    const val = String(sanitized.nameBn || '').trim().slice(0, 160);
+    if (val.length >= 2) sanitized.nameBn = val;
+    else delete sanitized.nameBn;
+  }
+  if ('nameAr' in sanitized) {
+    const val = String(sanitized.nameAr || '').trim().slice(0, 160);
+    if (val.length >= 2) sanitized.nameAr = val;
+    else delete sanitized.nameAr;
+  }
+  if ('motto' in sanitized) sanitized.motto = String(sanitized.motto || '').trim().slice(0, 240);
+  if ('boardAffiliation' in sanitized) {
+    sanitized.boardAffiliation = String(sanitized.boardAffiliation || '').trim().slice(0, 160);
+  }
+  if ('email' in sanitized) sanitized.email = String(sanitized.email || '').trim().slice(0, 254);
+  if ('phone' in sanitized) sanitized.phone = String(sanitized.phone || '').trim().slice(0, 40);
+  if ('address' in sanitized) sanitized.address = String(sanitized.address || '').trim().slice(0, 300);
+  if ('district' in sanitized) sanitized.district = String(sanitized.district || '').trim().slice(0, 80);
+  if ('upazila' in sanitized) sanitized.upazila = String(sanitized.upazila || '').trim().slice(0, 80);
+  if ('adminContactName' in sanitized) {
+    sanitized.adminContactName = String(sanitized.adminContactName || '').trim().slice(0, 120);
+  }
+  if ('primaryColor' in sanitized) {
+    sanitized.primaryColor = String(sanitized.primaryColor || '').trim().slice(0, 20);
+  }
+  if ('establishedYear' in sanitized) {
+    const rawYear = Math.round(Number(sanitized.establishedYear));
+    if (Number.isFinite(rawYear) && rawYear >= 1800 && rawYear <= 2100) {
+      sanitized.establishedYear = rawYear;
     } else {
-      delete sanitized.logoUrl;
+      delete sanitized.establishedYear;
     }
   }
   try {

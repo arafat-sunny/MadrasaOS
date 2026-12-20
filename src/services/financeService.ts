@@ -1042,7 +1042,23 @@ export async function upsertSalaryStructure(
   };
 
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'salary_structures', id), payload, {merge: true});
+    const ref = doc(db, 'tenants', tenantId, 'salary_structures', id);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        designation: input.teacher.designation,
+        baseSalaryBdt: base,
+        housingAllowanceBdt: housing,
+        medicalAllowanceBdt: medical,
+        otherAllowanceBdt: other,
+        deductionBdt: deduction,
+        netSalaryBdt: net,
+        isActive: input.isActive,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, payload);
+    }
     await logTenantAudit(
       tenantId,
       actorUser,
@@ -1388,8 +1404,24 @@ export async function upsertTenantSubscription(
   };
 
   try {
+    const subRef = doc(db, 'tenant_subscriptions', tenantId);
+    const subSnap = await getDoc(subRef);
     const batch = writeBatch(db);
-    batch.set(doc(db, 'tenant_subscriptions', tenantId), payload, {merge: true});
+    if (subSnap.exists()) {
+      batch.update(subRef, {
+        planId: input.planId,
+        status: input.status,
+        billingCycle: input.billingCycle,
+        ...(input.trialEndsAt ? {trialEndsAt: input.trialEndsAt} : {}),
+        ...(input.currentPeriodStart ? {currentPeriodStart: input.currentPeriodStart} : {}),
+        ...(input.currentPeriodEnd ? {currentPeriodEnd: input.currentPeriodEnd} : {}),
+        ...(input.notes?.trim() ? {notes: input.notes.trim()} : {}),
+        updatedBy: actorUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(subRef, payload);
+    }
     batch.update(doc(db, 'tenants', tenantId), {
       planTier: input.planId,
       updatedAt: serverTimestamp(),

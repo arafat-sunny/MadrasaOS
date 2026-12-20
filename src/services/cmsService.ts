@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -279,34 +280,113 @@ export async function saveWebsiteSettings(
     summary: `Updated website design & settings (template: ${settings.templateId}, mode: ${settings.publishingMode})`,
   });
 
-  const payload = stripUndefined({
-    ...settings,
-    tenantId,
-    logoUrl: sanitizeSafeUrl(settings.logoUrl) || undefined,
-    faviconUrl: sanitizeSafeUrl(settings.faviconUrl) || undefined,
-    socialFacebook: sanitizeSafeUrl(settings.socialFacebook) || undefined,
-    socialYoutube: sanitizeSafeUrl(settings.socialYoutube) || undefined,
-    socialWebsite: sanitizeSafeUrl(settings.socialWebsite) || undefined,
-    featuredHeroImage: sanitizeSafeUrl(settings.featuredHeroImage) || '',
-    featuredAboutImage: sanitizeSafeUrl(settings.featuredAboutImage) || '',
+  const fallbackTitle = (
+    settings.siteTitleEn?.trim() ||
+    settings.siteTitleBn?.trim() ||
+    settings.siteTitleAr?.trim() ||
+    'Madrasa'
+  ).slice(0, 160);
+  const ensureMin2 = (val: string | undefined, fb: string, max: number) => {
+    const t = String(val || '').trim().slice(0, max);
+    return t.length >= 2 ? t : fb.length >= 2 ? fb.slice(0, max) : 'Madrasa';
+  };
+  const safeLanguages = Array.isArray(settings.enabledLanguages)
+    ? settings.enabledLanguages.filter((l): l is 'bn' | 'ar' | 'en' => l === 'bn' || l === 'ar' || l === 'en').slice(0, 3)
+    : [];
+  const enabledLanguages = safeLanguages.length > 0 ? safeLanguages : (['bn', 'ar', 'en'] as const);
+  const defaultLanguage =
+    settings.defaultLanguage === 'bn' || settings.defaultLanguage === 'ar' || settings.defaultLanguage === 'en'
+      ? settings.defaultLanguage
+      : enabledLanguages[0];
+  const safeFaculty = Array.isArray(settings.facultyProfiles)
+    ? settings.facultyProfiles.slice(0, 100).map((f) =>
+        stripUndefined({
+          name: String(f?.name || '').trim().slice(0, 120),
+          designation: String(f?.designation || '').trim().slice(0, 120),
+          department: String(f?.department || '').trim().slice(0, 120),
+          qualification: f?.qualification ? String(f.qualification).trim().slice(0, 160) : undefined,
+          photoUrl: f?.photoUrl ? (sanitizeSafeUrl(f.photoUrl) || '').slice(0, 500) || undefined : undefined,
+        }),
+      )
+    : undefined;
+
+  const baseFields = stripUndefined({
+    templateId:
+      settings.templateId === 'traditional_islamic' ||
+      settings.templateId === 'modern_institutional' ||
+      settings.templateId === 'minimal_clean'
+        ? settings.templateId
+        : 'traditional_islamic',
+    siteTitleEn: ensureMin2(settings.siteTitleEn, fallbackTitle, 160),
+    siteTitleBn: ensureMin2(settings.siteTitleBn, fallbackTitle, 160),
+    siteTitleAr: ensureMin2(settings.siteTitleAr, fallbackTitle, 160),
+    taglineEn: String(settings.taglineEn || '').trim().slice(0, 240),
+    taglineBn: String(settings.taglineBn || '').trim().slice(0, 240),
+    taglineAr: String(settings.taglineAr || '').trim().slice(0, 240),
+    logoUrl: (sanitizeSafeUrl(settings.logoUrl) || '').slice(0, 500),
+    faviconUrl: (sanitizeSafeUrl(settings.faviconUrl) || '').slice(0, 500),
+    primaryColor: String(settings.primaryColor || '#064E3B').trim().slice(0, 20) || '#064E3B',
+    secondaryColor: String(settings.secondaryColor || '#B45309').trim().slice(0, 20) || '#B45309',
+    headerStyle:
+      settings.headerStyle === 'classic' ||
+      settings.headerStyle === 'centered' ||
+      settings.headerStyle === 'minimal'
+        ? settings.headerStyle
+        : 'classic',
+    footerTextEn: String(settings.footerTextEn || '').trim().slice(0, 300),
+    footerTextBn: String(settings.footerTextBn || '').trim().slice(0, 300),
+    footerTextAr: String(settings.footerTextAr || '').trim().slice(0, 300),
+    contactPhone: String(settings.contactPhone || '').trim().slice(0, 40),
+    contactEmail: String(settings.contactEmail || '').trim().slice(0, 254),
+    contactAddress: String(settings.contactAddress || '').trim().slice(0, 300),
+    socialFacebook: (sanitizeSafeUrl(settings.socialFacebook) || '').slice(0, 300),
+    socialYoutube: (sanitizeSafeUrl(settings.socialYoutube) || '').slice(0, 300),
+    socialWhatsapp: String(settings.socialWhatsapp || '').trim().slice(0, 60),
+    socialWebsite: (sanitizeSafeUrl(settings.socialWebsite) || '').slice(0, 300),
+    enabledLanguages: [...enabledLanguages],
+    defaultLanguage,
+    featuredHeroImage: (sanitizeSafeUrl(settings.featuredHeroImage) || '').slice(0, 500),
+    featuredAboutImage: (sanitizeSafeUrl(settings.featuredAboutImage) || '').slice(0, 500),
+    principalName: String(settings.principalName || '').trim().slice(0, 120),
+    principalTitle: String(settings.principalTitle || '').trim().slice(0, 120),
+    principalMessageEn: String(settings.principalMessageEn || '').trim().slice(0, 2000),
+    principalMessageBn: String(settings.principalMessageBn || '').trim().slice(0, 2000),
+    principalMessageAr: String(settings.principalMessageAr || '').trim().slice(0, 2000),
+    facultyProfiles: safeFaculty,
+    publishingMode: settings.publishingMode === 'draft' ? 'draft' : 'published',
     updatedBy: actorUser.uid,
-    createdAt: settings.createdAt || serverTimestamp(),
-    updatedAt: serverTimestamp(),
   });
 
+  const settingsRef = doc(db, 'tenants', tenantId, 'website_settings', 'default');
+
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'website_settings', 'default'), payload, {
-      merge: true,
-    });
+    const existingSnap = await getDoc(settingsRef);
+    if (existingSnap.exists()) {
+      await updateDoc(settingsRef, {
+        ...baseFields,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(settingsRef, {
+        ...baseFields,
+        tenantId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     await logTenantAudit(
       tenantId,
       actorUser,
       settings.publishingMode === 'published' ? 'WEBSITE_PUBLISHED' : 'WEBSITE_SAVED_DRAFT',
       'website_settings',
       'default',
-      `Template: ${settings.templateId} · Publishing: ${settings.publishingMode}`,
+      `Template: ${baseFields.templateId} · Publishing: ${baseFields.publishingMode}`,
     );
-    return payload as WebsiteSettings;
+    return {
+      ...baseFields,
+      tenantId,
+      createdAt: existingSnap.exists() ? existingSnap.data()?.createdAt : undefined,
+    } as WebsiteSettings;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `tenants/${tenantId}/website_settings/default`);
   }
@@ -330,18 +410,43 @@ export async function saveWebsiteSectionsBatch(
   actorUser: FirebaseUser,
 ): Promise<void> {
   try {
+    const existingSnap = await getDocs(
+      query(collection(db, 'tenants', tenantId, 'website_sections'), limit(50)),
+    );
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
     const batch = writeBatch(db);
     sections.forEach((sec, idx) => {
       const refDoc = doc(db, 'tenants', tenantId, 'website_sections', sec.id);
-      const clean = stripUndefined({
-        ...sec,
-        tenantId,
-        imageUrl: sanitizeSafeUrl(sec.imageUrl) || undefined,
+      const editable = stripUndefined({
+        sectionType: sec.sectionType,
+        titleEn: String(sec.titleEn || '').trim().slice(0, 180) || 'Section',
+        titleBn: String(sec.titleBn || '').trim().slice(0, 180) || 'সেকশন',
+        titleAr: String(sec.titleAr || '').trim().slice(0, 180) || 'قسم',
+        subtitleEn: sec.subtitleEn !== undefined ? String(sec.subtitleEn).trim().slice(0, 400) : undefined,
+        subtitleBn: sec.subtitleBn !== undefined ? String(sec.subtitleBn).trim().slice(0, 400) : undefined,
+        subtitleAr: sec.subtitleAr !== undefined ? String(sec.subtitleAr).trim().slice(0, 400) : undefined,
+        bodyEn: sec.bodyEn !== undefined ? String(sec.bodyEn).trim().slice(0, 4000) : undefined,
+        bodyBn: sec.bodyBn !== undefined ? String(sec.bodyBn).trim().slice(0, 4000) : undefined,
+        bodyAr: sec.bodyAr !== undefined ? String(sec.bodyAr).trim().slice(0, 4000) : undefined,
+        imageUrl: sec.imageUrl ? (sanitizeSafeUrl(sec.imageUrl) || '').slice(0, 500) || undefined : undefined,
+        ctaLabelEn: sec.ctaLabelEn !== undefined ? String(sec.ctaLabelEn).trim().slice(0, 80) : undefined,
+        ctaLabelBn: sec.ctaLabelBn !== undefined ? String(sec.ctaLabelBn).trim().slice(0, 80) : undefined,
+        ctaLabelAr: sec.ctaLabelAr !== undefined ? String(sec.ctaLabelAr).trim().slice(0, 80) : undefined,
+        ctaHref: sec.ctaHref !== undefined ? String(sec.ctaHref).trim().slice(0, 200) : undefined,
         sortOrder: idx,
-        createdAt: sec.createdAt || serverTimestamp(),
-        updatedAt: serverTimestamp(),
+        enabled: Boolean(sec.enabled),
       });
-      batch.set(refDoc, clean, {merge: true});
+      if (existingIds.has(sec.id)) {
+        batch.update(refDoc, {...editable, updatedAt: serverTimestamp()});
+      } else {
+        batch.set(refDoc, {
+          ...editable,
+          id: sec.id,
+          tenantId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
     });
     await batch.commit();
     await logTenantAudit(
@@ -363,20 +468,33 @@ export async function saveWebsiteNavBatch(
   actorUser: FirebaseUser,
 ): Promise<void> {
   try {
+    const existingSnap = await getDocs(
+      query(collection(db, 'tenants', tenantId, 'website_navigation'), limit(50)),
+    );
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
     const batch = writeBatch(db);
     items.forEach((item, idx) => {
       const refDoc = doc(db, 'tenants', tenantId, 'website_navigation', item.id);
-      batch.set(
-        refDoc,
-        stripUndefined({
-          ...item,
+      const editable = {
+        labelEn: String(item.labelEn || '').trim().slice(0, 60) || 'Link',
+        labelBn: String(item.labelBn || '').trim().slice(0, 60) || 'লিংক',
+        labelAr: String(item.labelAr || '').trim().slice(0, 60) || 'رابط',
+        targetType: item.targetType,
+        targetValue: String(item.targetValue || '').trim().slice(0, 300) || '/',
+        sortOrder: idx,
+        visible: Boolean(item.visible),
+      };
+      if (existingIds.has(item.id)) {
+        batch.update(refDoc, {...editable, updatedAt: serverTimestamp()});
+      } else {
+        batch.set(refDoc, {
+          ...editable,
+          id: item.id,
           tenantId,
-          sortOrder: idx,
-          createdAt: item.createdAt || serverTimestamp(),
+          createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        }),
-        {merge: true},
-      );
+        });
+      }
     });
     await batch.commit();
     await logTenantAudit(

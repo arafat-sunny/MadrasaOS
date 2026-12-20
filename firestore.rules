@@ -1965,13 +1965,15 @@ service cloud.firestore {
           incoming().tenantId == tenantId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time && (
+            isPlatformAdmin() ||
             isTenantCmsEditor(tenantId) ||
             (
               existsAfter(/databases/$(database)/documents/tenants/$(tenantId)) &&
-              getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+              getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid &&
+              getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.status != 'suspended'
             )
           );
-        allow update: if isTenantCmsEditor(tenantId) &&
+        allow update: if (isPlatformAdmin() || isTenantCmsEditor(tenantId)) &&
           isValidId(docId) &&
           isValidWebsiteSettings(incoming()) &&
           incoming().tenantId == existing().tenantId &&
@@ -1989,7 +1991,7 @@ service cloud.firestore {
             'principalName', 'principalTitle', 'principalMessageEn', 'principalMessageBn', 'principalMessageAr',
             'facultyProfiles', 'publishingMode', 'updatedBy', 'updatedAt'
           ]);
-        allow delete: if isTenantAdmin(tenantId) && isValidId(docId);
+        allow delete: if (isPlatformAdmin() || isTenantAdmin(tenantId)) && isValidId(docId);
       }
 
       match /website_pages/{pageId} {

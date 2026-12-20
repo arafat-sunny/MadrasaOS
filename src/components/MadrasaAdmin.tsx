@@ -764,8 +764,8 @@ export const MadrasaAdmin: React.FC<MadrasaAdminProps> = ({
         address: profAddress.trim(),
         district: profDistrict.trim(),
         upazila: profUpazila.trim(),
-        logoUrl: profLogoUrl.trim() || undefined,
-        customDomain: profCustomDomain.trim().toLowerCase() || undefined,
+        logoUrl: profLogoUrl.trim(),
+        customDomain: profCustomDomain.trim().toLowerCase(),
         isPublic: profPublic,
       });
       await logTenantAudit(
@@ -778,8 +778,13 @@ export const MadrasaAdmin: React.FC<MadrasaAdminProps> = ({
       );
       await onRefreshTenants();
       onNotify('success', 'Institution profile updated.');
-    } catch {
-      onNotify('error', 'Failed to update institution profile (Muhtamim/Nazim permission required).');
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error
+          ? `Failed to update institution profile: ${err.message}`
+          : 'Failed to update institution profile.',
+      );
     }
   };
 
