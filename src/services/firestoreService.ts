@@ -233,25 +233,31 @@ export async function provisionMadrasaTenant(params: {
   ).slice(0, 120);
 
   const safeLogo = sanitizeSafeUrl(params.logoUrl);
+  const cleanNameEn = (params.nameEn.trim() || params.nameBn.trim() || cleanSlug).slice(0, 160);
+  const cleanNameBn = (params.nameBn.trim() || cleanNameEn).slice(0, 160);
+  const cleanNameAr = (params.nameAr.trim() || cleanNameEn).slice(0, 160);
+  const rawYear = Math.round(Number(params.establishedYear));
+  const safeYear =
+    Number.isFinite(rawYear) && rawYear >= 1800 && rawYear <= 2100 ? rawYear : 2024;
 
   const tenantData: Tenant = {
     id: tenantId,
     slug: cleanSlug,
-    nameEn: params.nameEn.trim(),
-    nameBn: params.nameBn.trim(),
-    nameAr: params.nameAr.trim(),
+    nameEn: cleanNameEn,
+    nameBn: cleanNameBn,
+    nameAr: cleanNameAr,
     institutionType: params.institutionType || 'qawmi_kitab',
-    motto: params.motto.trim() || 'Ilm, Amal, and Khidmat-e-Khalq',
-    boardAffiliation: params.boardAffiliation.trim() || 'Befaqul Madarisil Arabia Bangladesh',
-    establishedYear: params.establishedYear || 2024,
-    email: params.email.trim() || userEmail,
-    phone: params.phone.trim() || '+880',
-    address: params.address.trim() || params.district.trim(),
-    district: params.district.trim() || 'Dhaka',
-    upazila: (params.upazila || '').trim() || undefined,
-    logoUrl: safeLogo || undefined,
-    subdomainHost: `${cleanSlug}.madrasaos.com`,
-    customDomain: (params.customDomain || '').trim().toLowerCase() || undefined,
+    motto: (params.motto.trim() || 'Ilm, Amal, and Khidmat-e-Khalq').slice(0, 240),
+    boardAffiliation: (params.boardAffiliation.trim() || 'Befaqul Madarisil Arabia Bangladesh').slice(0, 160),
+    establishedYear: safeYear,
+    email: (params.email.trim() || userEmail).slice(0, 254),
+    phone: (params.phone.trim() || '+880').slice(0, 40),
+    address: (params.address.trim() || params.district.trim() || 'Bangladesh').slice(0, 300),
+    district: (params.district.trim() || 'Dhaka').slice(0, 80),
+    upazila: (params.upazila || '').trim().slice(0, 80) || undefined,
+    logoUrl: safeLogo ? safeLogo.slice(0, 500) : undefined,
+    subdomainHost: `${cleanSlug}.madrasaos.com`.slice(0, 120),
+    customDomain: (params.customDomain || '').trim().toLowerCase().slice(0, 160) || undefined,
     adminContactName: displayName,
     primaryColor: '#064E3B',
     planTier: 'free',

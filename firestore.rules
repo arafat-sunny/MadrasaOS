@@ -100,6 +100,16 @@ service cloud.firestore {
         get(/databases/$(database)/documents/tenants/$(tenantId)).data.status == 'active';
     }
 
+    function isProvisioningOwner(tenantId) {
+      return isVerified() &&
+        isValidId(tenantId) &&
+        !exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+        existsAfter(/databases/$(database)/documents/tenants/$(tenantId)) &&
+        getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.planTier == 'free' &&
+        getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.status == 'active';
+    }
+
     function isValidPermissionList(listVal) {
       return listVal is list && listVal.size() <= 64 && (listVal.size() == 0 || listVal[0] is string);
     }
@@ -1805,7 +1815,8 @@ service cloud.firestore {
       // Tenant Subcollections (Strict Master Gate)
       match /departments/{deptId} {
         allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
-        allow create: if isTenantAdmin(tenantId) && isValidId(deptId) && isValidDepartment(incoming()) &&
+        allow create: if (isTenantAdmin(tenantId) || isProvisioningOwner(tenantId)) &&
+          isValidId(deptId) && isValidDepartment(incoming()) &&
           isCreateMeta(deptId, tenantId);
         allow update: if isTenantAdmin(tenantId) && isValidId(deptId) && isValidDepartment(incoming()) &&
           isUpdateMeta() &&
@@ -1815,7 +1826,8 @@ service cloud.firestore {
 
       match /classes/{classId} {
         allow get, list: if isTenantActiveAndPublic(tenantId) || isTenantMember(tenantId) || isPlatformAdmin();
-        allow create: if isTenantAdmin(tenantId) && isValidId(classId) && isValidJamatClass(incoming()) &&
+        allow create: if (isTenantAdmin(tenantId) || isProvisioningOwner(tenantId)) &&
+          isValidId(classId) && isValidJamatClass(incoming()) &&
           isCreateMeta(classId, tenantId);
         allow update: if isTenantAdmin(tenantId) && isValidId(classId) && isValidJamatClass(incoming()) &&
           isUpdateMeta() &&
