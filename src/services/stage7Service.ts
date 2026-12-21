@@ -103,7 +103,7 @@ export async function issueDocumentWithQr(
     ...(data.examDate?.trim() ? {examDate: data.examDate.trim().slice(0, 30)} : {}),
     ...(data.resultSummary?.trim() ? {resultSummary: data.resultSummary.trim().slice(0, 200)} : {}),
     ...(data.remarks?.trim() ? {remarks: data.remarks.trim().slice(0, 300)} : {}),
-    ...(data.photoUrl?.trim() ? {photoUrl: data.photoUrl.trim().slice(0, 500)} : {}),
+    ...(data.photoUrl?.trim() ? {photoUrl: data.photoUrl.trim().slice(0, 60_000)} : {}),
     issueDate: data.issueDate,
     isRevoked: false,
     issuedBy: user.uid,

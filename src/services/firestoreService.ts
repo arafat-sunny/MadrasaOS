@@ -15,7 +15,7 @@ import {
 } from 'firebase/firestore';
 import type {User as FirebaseUser} from 'firebase/auth';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase.ts';
-import {sanitizeSafeUrl} from '../lib/rbac.ts';
+import {sanitizeSafeImageUrl} from '../lib/rbac.ts';
 import type {
   AttendanceRecord,
   AuditLog,
@@ -239,7 +239,7 @@ export async function provisionMadrasaTenant(params: {
     'Muhtamim'
   ).slice(0, 120);
 
-  const safeLogo = sanitizeSafeUrl(params.logoUrl);
+  const safeLogo = sanitizeSafeImageUrl(params.logoUrl, 60_000);
   const cleanNameEn = (params.nameEn.trim() || params.nameBn.trim() || cleanSlug).slice(0, 160);
   const cleanNameBn = (params.nameBn.trim() || cleanNameEn).slice(0, 160);
   const cleanNameAr = (params.nameAr.trim() || cleanNameEn).slice(0, 160);
@@ -262,7 +262,7 @@ export async function provisionMadrasaTenant(params: {
     address: (params.address.trim() || params.district.trim() || 'Bangladesh').slice(0, 300),
     district: (params.district.trim() || 'Dhaka').slice(0, 80),
     upazila: (params.upazila || '').trim().slice(0, 80) || undefined,
-    logoUrl: safeLogo ? safeLogo.slice(0, 500) : undefined,
+    logoUrl: safeLogo || undefined,
     subdomainHost: `${cleanSlug}.madrasaos.com`.slice(0, 120),
     customDomain: (params.customDomain || '').trim().toLowerCase().slice(0, 160) || undefined,
     adminContactName: displayName,
@@ -595,8 +595,8 @@ export async function updateMadrasaProfile(
     if (v !== undefined) sanitized[k] = v;
   }
   if ('logoUrl' in sanitized) {
-    const safe = sanitizeSafeUrl(sanitized.logoUrl as string);
-    sanitized.logoUrl = safe ? safe.slice(0, 500) : '';
+    const safe = sanitizeSafeImageUrl(sanitized.logoUrl as string, 60_000);
+    sanitized.logoUrl = safe || '';
   }
   if ('customDomain' in sanitized) {
     sanitized.customDomain = String(sanitized.customDomain || '').trim().toLowerCase().slice(0, 160);

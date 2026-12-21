@@ -27,6 +27,7 @@ import {
   MADRASA_CURATED_IMAGES,
   WEBSITE_TEMPLATES,
 } from '../lib/websiteTemplates.ts';
+import {ImageUploadField} from './ImageUploadField.tsx';
 import {
   buildPublicFacultyFromTeachers,
   deleteTenantMediaItem,
@@ -241,10 +242,24 @@ export function CmsBuilderStudio({
       };
       const saved = await saveWebsiteSettings(tenant.id, nextSettings, fbUser, membership);
       setDraftSettings(saved);
+      // Keep hero/about section imageUrls synced so changing Branding images updates the website immediately
+      const syncedSections = draftSections.map((sec) => {
+        if (sec.sectionType === 'hero' && nextSettings.featuredHeroImage) {
+          return {...sec, imageUrl: nextSettings.featuredHeroImage};
+        }
+        if (sec.sectionType === 'about' && nextSettings.featuredAboutImage) {
+          return {...sec, imageUrl: nextSettings.featuredAboutImage};
+        }
+        return sec;
+      });
+      if (syncedSections.some((sec, i) => sec.imageUrl !== draftSections[i]?.imageUrl)) {
+        setDraftSections(syncedSections);
+        await saveWebsiteSectionsBatch(tenant.id, syncedSections, fbUser).catch(() => undefined);
+      }
       onNotify(
         saved.publishingMode === 'published'
-          ? 'Website design saved and published live!'
-          : 'Website settings saved as draft.',
+          ? 'ওয়েবসাইটের ডিজাইন ও ছবি সফলভাবে সেভ ও প্রকাশিত হয়েছে!'
+          : 'ওয়েবসাইটের সেটিংস ড্রাফট হিসেবে সেভ হয়েছে।',
         'success',
       );
       await loadStudio();
@@ -534,7 +549,7 @@ export function CmsBuilderStudio({
         accessScope: mediaScope,
         actorUser: fbUser,
       });
-      onNotify(`Uploaded "${file.name}" to persistent Cloud Storage.`, 'success');
+      onNotify(`"${file.name}" সফলভাবে মিডিয়া লাইব্রেরিতে আপলোড হয়েছে।`, 'success');
       await loadStudio();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Upload failed.', 'error');
@@ -904,65 +919,50 @@ export function CmsBuilderStudio({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600">
-                    Featured Hero Image
-                  </label>
-                  <select
-                    value={draftSettings.featuredHeroImage}
-                    onChange={(e) =>
-                      setDraftSettings({...draftSettings, featuredHeroImage: e.target.value})
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                  >
-                    {availableImages.map((img) => (
-                      <option key={img.url} value={img.url}>
-                        {img.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600">
-                    Featured About Image
-                  </label>
-                  <select
-                    value={draftSettings.featuredAboutImage}
-                    onChange={(e) =>
-                      setDraftSettings({...draftSettings, featuredAboutImage: e.target.value})
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                  >
-                    {availableImages.map((img) => (
-                      <option key={img.url} value={img.url}>
-                        {img.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <ImageUploadField
+                  label="হিরো ব্যানার ছবি (Hero Banner)"
+                  value={draftSettings.featuredHeroImage || ''}
+                  onChange={(url) =>
+                    setDraftSettings({...draftSettings, featuredHeroImage: url})
+                  }
+                  preset="banner"
+                  tenantId={tenant.id}
+                  presets={availableImages}
+                  onNotify={(type, msg) => onNotify(msg, type)}
+                />
+                <ImageUploadField
+                  label="পরিচিতি / ক্যাম্পাস ছবি (About Image)"
+                  value={draftSettings.featuredAboutImage || ''}
+                  onChange={(url) =>
+                    setDraftSettings({...draftSettings, featuredAboutImage: url})
+                  }
+                  preset="banner"
+                  tenantId={tenant.id}
+                  presets={availableImages}
+                  onNotify={(type, msg) => onNotify(msg, type)}
+                />
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600">Logo URL</label>
-                  <input
-                    type="text"
-                    value={draftSettings.logoUrl || ''}
-                    onChange={(e) => setDraftSettings({...draftSettings, logoUrl: e.target.value})}
-                    placeholder="https://... or select from Media Library"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600">Favicon URL</label>
-                  <input
-                    type="text"
-                    value={draftSettings.faviconUrl || ''}
-                    onChange={(e) => setDraftSettings({...draftSettings, faviconUrl: e.target.value})}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                  />
-                </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <ImageUploadField
+                  label="ওয়েবসাইট লোগো (Logo)"
+                  value={draftSettings.logoUrl || ''}
+                  onChange={(url) => setDraftSettings({...draftSettings, logoUrl: url})}
+                  preset="logo"
+                  tenantId={tenant.id}
+                  presets={availableImages}
+                  onNotify={(type, msg) => onNotify(msg, type)}
+                />
+                <ImageUploadField
+                  label="ফ্যাভিকন (Favicon / Emblem)"
+                  value={draftSettings.faviconUrl || ''}
+                  onChange={(url) => setDraftSettings({...draftSettings, faviconUrl: url})}
+                  preset="logo"
+                  tenantId={tenant.id}
+                  presets={availableImages}
+                  onNotify={(type, msg) => onNotify(msg, type)}
+                />
               </div>
             </div>
 
@@ -1234,6 +1234,28 @@ export function CmsBuilderStudio({
                     className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                   />
                 </div>
+                {(sec.sectionType === 'hero' || sec.sectionType === 'about' || sec.sectionType === 'principal_message') && (
+                  <div className="rounded-lg border border-slate-200 bg-white p-3">
+                    <ImageUploadField
+                      label="সেকশনের ছবি (Section Image)"
+                      value={sec.imageUrl || ''}
+                      onChange={(url) => {
+                        const next = [...draftSections];
+                        next[idx] = {...sec, imageUrl: url};
+                        setDraftSections(next);
+                        if (draftSettings && sec.sectionType === 'hero' && url) {
+                          setDraftSettings({...draftSettings, featuredHeroImage: url});
+                        } else if (draftSettings && sec.sectionType === 'about' && url) {
+                          setDraftSettings({...draftSettings, featuredAboutImage: url});
+                        }
+                      }}
+                      preset="banner"
+                      tenantId={tenant.id}
+                      presets={availableImages}
+                      onNotify={(type, msg) => onNotify(msg, type)}
+                    />
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1334,19 +1356,17 @@ export function CmsBuilderStudio({
                     className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <select
+                <div className="space-y-3">
+                  <ImageUploadField
+                    label="পেজের কভার ছবি (Featured Image)"
                     value={pageFeaturedImage}
-                    onChange={(e) => setPageFeaturedImage(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                  >
-                    <option value="">No Featured Image</option>
-                    {availableImages.map((img) => (
-                      <option key={img.url} value={img.url}>
-                        {img.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setPageFeaturedImage}
+                    preset="banner"
+                    tenantId={tenant.id}
+                    presets={availableImages}
+                    onNotify={(type, msg) => onNotify(msg, type)}
+                  />
+                  <div className="grid gap-3 sm:grid-cols-2">
                   <input
                     type="text"
                     placeholder="SEO Title (optional)"
@@ -1361,6 +1381,7 @@ export function CmsBuilderStudio({
                     onChange={(e) => setPageSeoDesc(e.target.value)}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
+                  </div>
                 </div>
                 <button
                   type="submit"
@@ -1737,33 +1758,32 @@ export function CmsBuilderStudio({
                   onChange={(e) => setNewsBodyEn(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <input
-                    type="date"
-                    value={newsDate}
-                    onChange={(e) => setNewsDate(e.target.value)}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono-tabular"
-                  />
-                  <select
+                <div className="space-y-3">
+                  <ImageUploadField
+                    label="সংবাদের ছবি (Cover Image)"
                     value={newsImageUrl}
-                    onChange={(e) => setNewsImageUrl(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                  >
-                    <option value="">No Cover Image</option>
-                    {availableImages.map((img) => (
-                      <option key={img.url} value={img.url}>
-                        {img.label}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={newsStatus}
-                    onChange={(e) => setNewsStatus(e.target.value as 'draft' | 'published')}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                  >
-                    <option value="published">Published</option>
-                    <option value="draft">Draft</option>
-                  </select>
+                    onChange={setNewsImageUrl}
+                    preset="gallery"
+                    tenantId={tenant.id}
+                    presets={availableImages}
+                    onNotify={(type, msg) => onNotify(msg, type)}
+                  />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input
+                      type="date"
+                      value={newsDate}
+                      onChange={(e) => setNewsDate(e.target.value)}
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono-tabular"
+                    />
+                    <select
+                      value={newsStatus}
+                      onChange={(e) => setNewsStatus(e.target.value as 'draft' | 'published')}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                    >
+                      <option value="published">Published</option>
+                      <option value="draft">Draft</option>
+                    </select>
+                  </div>
                 </div>
                 <button
                   type="submit"
@@ -2060,26 +2080,24 @@ export function CmsBuilderStudio({
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-3">
                   <input
                     type="text"
                     required
                     placeholder="Category (Campus, Hifz, Mahfil)"
                     value={galCategory}
                     onChange={(e) => setGalCategory(e.target.value)}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
-                  <select
+                  <ImageUploadField
+                    label="গ্যালারি ছবি"
                     value={galImageUrl}
-                    onChange={(e) => setGalImageUrl(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                  >
-                    {availableImages.map((img) => (
-                      <option key={img.url} value={img.url}>
-                        {img.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setGalImageUrl}
+                    preset="gallery"
+                    tenantId={tenant.id}
+                    presets={availableImages}
+                    onNotify={(type, msg) => onNotify(msg, type)}
+                  />
                 </div>
                 <button
                   type="submit"

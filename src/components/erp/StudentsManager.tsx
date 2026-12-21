@@ -21,6 +21,7 @@ import {
 } from '../../services/erpService.ts';
 import {deleteStudent} from '../../services/firestoreService.ts';
 import {downloadCsv} from '../UIPrimitives.tsx';
+import {ImageUploadField} from '../ImageUploadField.tsx';
 import type {
   AcademicSection,
   AcademicYear,
@@ -238,6 +239,23 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
 
   const handleSaveStudent = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanNameBn = nameBn.trim();
+    const cleanNameEn = fullName.trim();
+    const effectiveFullName = cleanNameEn || cleanNameBn;
+
+    if (admissionNo.trim().length < 1) {
+      onNotify('error', 'ভর্তি / ছাত্র কোড দেওয়া আবশ্যক।');
+      return;
+    }
+    if (cleanNameBn.length < 2 && cleanNameEn.length < 2) {
+      onNotify('error', 'ছাত্রের নাম (বাংলা) কমপক্ষে ২ অক্ষরের হতে হবে।');
+      return;
+    }
+    if (guardianName.trim().length < 2) {
+      onNotify('error', 'অভিভাবকের নাম কমপক্ষে ২ অক্ষরের হতে হবে।');
+      return;
+    }
+
     const deptObj = departments.find((d) => d.id === departmentId);
     const clsObj = classes.find((c) => c.id === classId);
     const secObj = sections.find((s) => s.id === sectionId);
@@ -248,8 +266,8 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
       const payload = {
         studentCode: editingStudent?.studentCode || admissionNo.trim(),
         admissionNo: admissionNo.trim(),
-        fullName: fullName.trim(),
-        nameBn: nameBn.trim() || undefined,
+        fullName: effectiveFullName,
+        nameBn: cleanNameBn || undefined,
         nameAr: nameAr.trim() || undefined,
         fatherName: fatherName.trim() || undefined,
         motherName: motherName.trim() || undefined,
@@ -571,12 +589,30 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-semibold text-slate-900">{stu.fullName}</div>
-                    {(stu.nameBn || stu.nameAr) && (
-                      <div className="text-xs text-slate-500">
-                        {stu.nameBn} {stu.nameAr ? `• ${stu.nameAr}` : ''}
+                    <div className="flex items-center gap-2.5">
+                      {stu.photoUrl ? (
+                        <img
+                          src={stu.photoUrl}
+                          alt={stu.nameBn || stu.fullName}
+                          referrerPolicy="no-referrer"
+                          className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 object-cover bg-white"
+                        />
+                      ) : (
+                        <div className="h-9 w-9 shrink-0 rounded-lg bg-emerald-900/10 text-emerald-900 flex items-center justify-center text-xs font-bold">
+                          {(stu.nameBn || stu.fullName).charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <div>
+                        <div className="font-semibold text-slate-900">{stu.nameBn || stu.fullName}</div>
+                        {((stu.nameBn && stu.fullName && stu.fullName !== stu.nameBn) || stu.nameAr) && (
+                          <div className="text-xs text-slate-500">
+                            {stu.nameBn && stu.fullName !== stu.nameBn ? stu.fullName : ''}
+                            {stu.nameBn && stu.fullName !== stu.nameBn && stu.nameAr ? ' • ' : ''}
+                            {stu.nameAr || ''}
+                          </div>
+                        )}
                       </div>
-                    )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-700">
                     <div>{stu.guardianName}</div>
@@ -699,34 +735,42 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
             <form onSubmit={handleSaveStudent} className="mt-4 space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Admission / Student Code *</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">ভর্তি / ছাত্র কোড *</label>
                   <input
                     required
+                    minLength={1}
+                    maxLength={40}
                     value={admissionNo}
                     onChange={(e) => setAdmissionNo(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono-tabular"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Student Name (English) *</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">ছাত্রের নাম (বাংলা) *</label>
                   <input
                     required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Student Name (Bangla)</label>
-                  <input
+                    minLength={2}
+                    maxLength={120}
                     value={nameBn}
                     onChange={(e) => setNameBn(e.target.value)}
+                    placeholder="যেমন: মুহাম্মাদ আবদুল্লাহ"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Student Name (Arabic)</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">ছাত্রের নাম (ইংরেজি — ঐচ্ছিক)</label>
                   <input
+                    maxLength={120}
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="যেমন: Muhammad Abdullah"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">ছাত্রের নাম (আরবি — ঐচ্ছিক)</label>
+                  <input
+                    maxLength={120}
                     value={nameAr}
                     onChange={(e) => setNameAr(e.target.value)}
                     dir="rtl"
@@ -736,6 +780,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Father's Name</label>
                   <input
+                    maxLength={120}
                     value={fatherName}
                     onChange={(e) => setFatherName(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -744,6 +789,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Mother's Name</label>
                   <input
+                    maxLength={120}
                     value={motherName}
                     onChange={(e) => setMotherName(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -753,6 +799,8 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                   <label className="block text-xs font-medium text-slate-600 mb-1">Guardian Name *</label>
                   <input
                     required
+                    minLength={2}
+                    maxLength={120}
                     value={guardianName}
                     onChange={(e) => setGuardianName(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -761,6 +809,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Guardian Phone</label>
                   <input
+                    maxLength={30}
                     value={guardianPhone}
                     onChange={(e) => setGuardianPhone(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -769,6 +818,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Emergency Contact</label>
                   <input
+                    maxLength={30}
                     value={emergencyContact}
                     onChange={(e) => setEmergencyContact(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -893,6 +943,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-slate-600 mb-1">Present Address</label>
                   <input
+                    maxLength={300}
                     value={presentAddress}
                     onChange={(e) => setPresentAddress(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -901,6 +952,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Permanent Address</label>
                   <input
+                    maxLength={300}
                     value={permanentAddress}
                     onChange={(e) => setPermanentAddress(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -909,18 +961,21 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Previous Institution</label>
                   <input
+                    maxLength={160}
                     value={previousInstitution}
                     onChange={(e) => setPreviousInstitution(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Photograph URL (https://...)</label>
-                  <input
+                  <ImageUploadField
+                    label="ছাত্রের ছবি"
                     value={photoUrl}
-                    onChange={(e) => setPhotoUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    onChange={setPhotoUrl}
+                    preset="avatar"
+                    tenantId={tenantId}
+                    helpText="JPG, PNG বা WebP সরাসরি আপলোড করুন অথবা https:// লিংক দিন।"
+                    onNotify={onNotify}
                   />
                 </div>
               </div>
@@ -979,6 +1034,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 <label className="block text-xs font-medium text-slate-600 mb-1">Remarks / Ustad Notes</label>
                 <textarea
                   rows={2}
+                  maxLength={1000}
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -1136,7 +1192,9 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 )}
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800">{madrasaName}</p>
-                  <h3 className="text-xl font-bold text-slate-900">{profileStudent.fullName}</h3>
+                  <h3 className="text-xl font-bold text-slate-900">
+                    {profileStudent.nameBn || profileStudent.fullName}
+                  </h3>
                   <p className="text-xs text-slate-600 tabular-nums">
                     ID: {profileStudent.studentCode || profileStudent.admissionNo} • {profileStudent.jamatName}
                     {profileStudent.sectionName ? ` (${profileStudent.sectionName})` : ''} • Status:{' '}

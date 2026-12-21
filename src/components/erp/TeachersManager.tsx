@@ -4,6 +4,7 @@ import type {User as FirebaseUser} from 'firebase/auth';
 import {createFullTeacher, updateTeacherProfile} from '../../services/erpService.ts';
 import {deleteTeacher} from '../../services/firestoreService.ts';
 import {downloadCsv} from '../UIPrimitives.tsx';
+import {ImageUploadField} from '../ImageUploadField.tsx';
 import type {Department, JamatClass, Subject, Teacher} from '../../types/madrasa.ts';
 
 interface TeachersManagerProps {
@@ -503,12 +504,14 @@ export const TeachersManager: React.FC<TeachersManagerProps> = ({
                   </div>
                 )}
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Photo URL</label>
-                  <input
+                  <ImageUploadField
+                    label="শিক্ষক / স্টাফের ছবি"
                     value={photoUrl}
-                    onChange={(e) => setPhotoUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    onChange={setPhotoUrl}
+                    preset="avatar"
+                    tenantId={tenantId}
+                    helpText="JPG, PNG বা WebP সরাসরি আপলোড করুন অথবা https:// লিংক দিন।"
+                    onNotify={onNotify}
                   />
                 </div>
               </div>

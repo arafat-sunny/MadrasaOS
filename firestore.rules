@@ -138,6 +138,23 @@ service cloud.firestore {
       return !(k in d) || (d[k] is string && d[k].size() <= maxVal);
     }
 
+    function isSafeImgVal(v, maxVal) {
+      return v is string && v.size() <= maxVal && (
+        v == '' ||
+        (v.size() >= 8 && v[0:8] == 'https://') ||
+        (v.size() >= 8 && v[0:8] == '/assets/') ||
+        (v.size() >= 12 && v[0:12] == '/src/assets/') ||
+        v == '/icon.svg' ||
+        (v.size() >= 22 && v[0:22] == 'data:image/jpeg;base64') ||
+        (v.size() >= 21 && v[0:21] == 'data:image/png;base64') ||
+        (v.size() >= 22 && v[0:22] == 'data:image/webp;base64')
+      );
+    }
+
+    function oimg(d, k, maxVal) {
+      return !(k in d) || isSafeImgVal(d[k], maxVal);
+    }
+
     function oid(d, k) {
       return !(k in d) || isValidId(d[k]);
     }
@@ -230,7 +247,7 @@ service cloud.firestore {
         ostr(data, 'address', 300) &&
         ostr(data, 'district', 80) &&
         ostr(data, 'upazila', 80) &&
-        ostr(data, 'logoUrl', 500) &&
+        oimg(data, 'logoUrl', 60000) &&
         ostr(data, 'subdomainHost', 120) &&
         ostr(data, 'customDomain', 160) &&
         ostr(data, 'adminContactName', 120) &&
@@ -391,7 +408,7 @@ service cloud.firestore {
         isValidId(data.id) &&
         isValidId(data.tenantId) &&
         ostr(data, 'studentCode', 40) &&
-        rstr(data.admissionNo, 2, 40) &&
+        rstr(data.admissionNo, 1, 40) &&
         rstr(data.fullName, 2, 120) &&
         ostr(data, 'nameBn', 120) &&
         ostr(data, 'nameAr', 120) &&
@@ -409,15 +426,15 @@ service cloud.firestore {
         ostr(data, 'previousInstitution', 160) &&
         ostr(data, 'admissionDate', 30) &&
         ostr(data, 'academicYearId', 128) &&
-        ostr(data, 'academicYearName', 60) &&
+        ostr(data, 'academicYearName', 80) &&
         ostr(data, 'departmentId', 128) &&
-        rstr(data.departmentName, 2, 80) &&
+        rstr(data.departmentName, 1, 120) &&
         ostr(data, 'classId', 128) &&
-        rstr(data.jamatName, 2, 80) &&
+        rstr(data.jamatName, 1, 120) &&
         ostr(data, 'sectionId', 128) &&
-        ostr(data, 'sectionName', 60) &&
+        ostr(data, 'sectionName', 80) &&
         data.residentialType in ['residential', 'non_residential', 'lillah'] &&
-        ostr(data, 'photoUrl', 500) &&
+        oimg(data, 'photoUrl', 60000) &&
         (!('documents' in data) || isValidMapList(data.documents, 20)) &&
         ostr(data, 'remarks', 1000) &&
         (!('academicHistory' in data) || isValidMapList(data.academicHistory, 30)) &&
@@ -438,9 +455,9 @@ service cloud.firestore {
         rstr(data.employeeCode, 2, 40) &&
         rstr(data.fullName, 2, 120) &&
         (!('staffType' in data) || data.staffType in ['teacher', 'staff']) &&
-        ostr(data, 'photoUrl', 500) &&
+        oimg(data, 'photoUrl', 60000) &&
         rstr(data.designation, 2, 80) &&
-        rstr(data.departmentName, 2, 80) &&
+        rstr(data.departmentName, 1, 120) &&
         ostr(data, 'qualification', 120) &&
         ostr(data, 'phone', 30) &&
         ostr(data, 'email', 254) &&
@@ -460,7 +477,7 @@ service cloud.firestore {
         isValidId(data.id) &&
         isValidId(data.tenantId) &&
         rstr(data.date, 8, 20) &&
-        rstr(data.jamatName, 2, 80) &&
+        rstr(data.jamatName, 1, 120) &&
         data.presentCount is int && data.presentCount >= 0 && data.presentCount <= 5000 &&
         data.absentCount is int && data.absentCount >= 0 && data.absentCount <= 5000 &&
         data.leaveCount is int && data.leaveCount >= 0 && data.leaveCount <= 5000 &&
@@ -475,7 +492,7 @@ service cloud.firestore {
         isValidId(data.id) &&
         isValidId(data.tenantId) &&
         rstr(data.termName, 2, 120) &&
-        rstr(data.jamatName, 2, 80) &&
+        rstr(data.jamatName, 1, 120) &&
         rstr(data.subjectName, 2, 80) &&
         rstr(data.studentName, 2, 120) &&
         data.marksObtained is int && data.marksObtained >= 0 && data.marksObtained <= 1000 &&
@@ -586,8 +603,8 @@ service cloud.firestore {
         ostr(data, 'taglineEn', 240) &&
         ostr(data, 'taglineBn', 240) &&
         ostr(data, 'taglineAr', 240) &&
-        ostr(data, 'logoUrl', 500) &&
-        ostr(data, 'faviconUrl', 500) &&
+        oimg(data, 'logoUrl', 60000) &&
+        oimg(data, 'faviconUrl', 60000) &&
         rstr(data.primaryColor, 3, 20) &&
         rstr(data.secondaryColor, 3, 20) &&
         data.headerStyle in ['classic', 'centered', 'minimal'] &&
@@ -604,8 +621,8 @@ service cloud.firestore {
         data.enabledLanguages is list && data.enabledLanguages.size() >= 1 && data.enabledLanguages.size() <= 3 &&
         data.enabledLanguages[0] in ['bn', 'ar', 'en'] &&
         data.defaultLanguage in ['bn', 'ar', 'en'] &&
-        ostr(data, 'featuredHeroImage', 500) &&
-        ostr(data, 'featuredAboutImage', 500) &&
+        oimg(data, 'featuredHeroImage', 180000) &&
+        oimg(data, 'featuredAboutImage', 180000) &&
         ostr(data, 'principalName', 120) &&
         ostr(data, 'principalTitle', 120) &&
         ostr(data, 'principalMessageEn', 2000) &&
@@ -634,7 +651,7 @@ service cloud.firestore {
         ostr(data, 'contentEn', 12000) &&
         ostr(data, 'contentBn', 12000) &&
         ostr(data, 'contentAr', 12000) &&
-        ostr(data, 'featuredImage', 500) &&
+        oimg(data, 'featuredImage', 180000) &&
         ostr(data, 'seoTitle', 120) &&
         ostr(data, 'seoDescription', 300) &&
         data.status in ['draft', 'published', 'archived'] &&
@@ -663,7 +680,7 @@ service cloud.firestore {
         ostr(data, 'bodyEn', 4000) &&
         ostr(data, 'bodyBn', 4000) &&
         ostr(data, 'bodyAr', 4000) &&
-        ostr(data, 'imageUrl', 500) &&
+        oimg(data, 'imageUrl', 180000) &&
         ostr(data, 'ctaLabelEn', 80) &&
         ostr(data, 'ctaLabelBn', 80) &&
         ostr(data, 'ctaLabelAr', 80) &&
@@ -737,7 +754,7 @@ service cloud.firestore {
         ostr(data, 'bodyEn', 8000) &&
         ostr(data, 'bodyBn', 8000) &&
         ostr(data, 'bodyAr', 8000) &&
-        ostr(data, 'imageUrl', 500) &&
+        oimg(data, 'imageUrl', 180000) &&
         rstr(data.publishDate, 8, 30) &&
         ostr(data, 'scheduledAt', 40) &&
         data.status in ['draft', 'published'] &&
@@ -763,7 +780,7 @@ service cloud.firestore {
         ostr(data, 'descriptionAr', 4000) &&
         rstr(data.eventDate, 8, 40) &&
         rstr(data.venue, 2, 200) &&
-        ostr(data, 'imageUrl', 500) &&
+        oimg(data, 'imageUrl', 180000) &&
         data.status in ['draft', 'published'] &&
         isValidId(data.authorUid) &&
         data.createdAt is timestamp &&
@@ -782,7 +799,7 @@ service cloud.firestore {
         data.fileType in ['image', 'pdf'] &&
         rstr(data.mimeType, 3, 120) &&
         data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 10485760 &&
-        rstr(data.url, 5, 1000) &&
+        isSafeImgVal(data.url, 180000) && data.url.size() >= 5 &&
         ostr(data, 'storagePath', 400) &&
         ostr(data, 'altText', 200) &&
         data.accessScope in ['public', 'private'] &&
@@ -806,7 +823,7 @@ service cloud.firestore {
         ostr(data, 'captionBn', 300) &&
         ostr(data, 'captionAr', 300) &&
         rstr(data.category, 2, 80) &&
-        rstr(data.imageUrl, 5, 1000) &&
+        isSafeImgVal(data.imageUrl, 180000) && data.imageUrl.size() >= 5 &&
         data.status in ['draft', 'published'] &&
         data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500 &&
         data.createdAt is timestamp &&
@@ -1170,7 +1187,7 @@ service cloud.firestore {
         data.feeType in ['admission', 'monthly', 'exam', 'hostel', 'other'] &&
         ostr(data, 'academicYearId', 128) &&
         ostr(data, 'classId', 128) &&
-        ostr(data, 'jamatName', 80) &&
+        ostr(data, 'jamatName', 120) &&
         (!('residentialType' in data) || data.residentialType in ['all', 'residential', 'non_residential', 'lillah']) &&
         data.amountBdt is int && data.amountBdt >= 0 && data.amountBdt <= 1000000 &&
         data.frequency in ['one_time', 'monthly', 'per_exam'] &&
@@ -1189,7 +1206,7 @@ service cloud.firestore {
         rstr(data.studentName, 1, 120) &&
         rstr(data.admissionNo, 1, 40) &&
         ostr(data, 'classId', 128) &&
-        rstr(data.jamatName, 1, 80) &&
+        rstr(data.jamatName, 1, 120) &&
         ostr(data, 'feeStructureId', 128) &&
         rstr(data.feeName, 2, 120) &&
         data.feeType in ['admission', 'monthly', 'exam', 'hostel', 'other'] &&
@@ -1215,7 +1232,7 @@ service cloud.firestore {
         isValidId(data.studentId) &&
         rstr(data.studentName, 1, 120) &&
         rstr(data.admissionNo, 1, 40) &&
-        rstr(data.jamatName, 1, 80) &&
+        rstr(data.jamatName, 1, 120) &&
         rstr(data.feeName, 1, 120) &&
         data.amountBdt is int && data.amountBdt > 0 && data.amountBdt <= 10000000 &&
         data.paymentMethod in ['cash', 'bank', 'mfs', 'cheque'] &&
@@ -1402,7 +1419,7 @@ service cloud.firestore {
         rstr(data.seatNo, 1, 30) &&
         rstr(data.studentName, 1, 120) &&
         rstr(data.admissionNo, 1, 40) &&
-        mstr(data.jamatName, 80) &&
+        mstr(data.jamatName, 120) &&
         data.boarderType in ['paid', 'lillah'] &&
         data.monthlyFeeBdt is int && data.monthlyFeeBdt >= 0 && data.monthlyFeeBdt <= 100000 &&
         rstr(data.startDate, 8, 20) &&
@@ -1503,7 +1520,7 @@ service cloud.firestore {
         rstr(d.subjectName, 1, 120) && rstr(d.subjectCode, 1, 60) &&
         ostr(d, 'fatherName', 120) && rstr(d.jamatOrDesignation, 1, 120) &&
         ostr(d, 'sessionLabel', 60) && ostr(d, 'examName', 120) && ostr(d, 'examDate', 30) &&
-        ostr(d, 'resultSummary', 200) && ostr(d, 'remarks', 300) && ostr(d, 'photoUrl', 500) &&
+        ostr(d, 'resultSummary', 200) && ostr(d, 'remarks', 300) && oimg(d, 'photoUrl', 60000) &&
         rstr(d.issueDate, 8, 20) && d.isRevoked is bool && ostr(d, 'revokedReason', 200) &&
         isValidId(d.issuedBy) && hasTs(d);
     }

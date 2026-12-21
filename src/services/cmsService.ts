@@ -21,7 +21,8 @@ import {
   OperationType,
   storage,
 } from '../lib/firebase.ts';
-import {sanitizeSafeUrl} from '../lib/rbac.ts';
+import {sanitizeSafeImageUrl, sanitizeSafeUrl} from '../lib/rbac.ts';
+import {compressImageToDataUrl} from '../lib/imageUpload.ts';
 import {
   buildDefaultWebsiteNavigation,
   buildDefaultWebsiteSections,
@@ -323,8 +324,8 @@ export async function saveWebsiteSettings(
     taglineEn: String(settings.taglineEn || '').trim().slice(0, 240),
     taglineBn: String(settings.taglineBn || '').trim().slice(0, 240),
     taglineAr: String(settings.taglineAr || '').trim().slice(0, 240),
-    logoUrl: (sanitizeSafeUrl(settings.logoUrl) || '').slice(0, 500),
-    faviconUrl: (sanitizeSafeUrl(settings.faviconUrl) || '').slice(0, 500),
+    logoUrl: sanitizeSafeImageUrl(settings.logoUrl, 60_000) || '',
+    faviconUrl: sanitizeSafeImageUrl(settings.faviconUrl, 60_000) || '',
     primaryColor: String(settings.primaryColor || '#064E3B').trim().slice(0, 20) || '#064E3B',
     secondaryColor: String(settings.secondaryColor || '#B45309').trim().slice(0, 20) || '#B45309',
     headerStyle:
@@ -345,8 +346,8 @@ export async function saveWebsiteSettings(
     socialWebsite: (sanitizeSafeUrl(settings.socialWebsite) || '').slice(0, 300),
     enabledLanguages: [...enabledLanguages],
     defaultLanguage,
-    featuredHeroImage: (sanitizeSafeUrl(settings.featuredHeroImage) || '').slice(0, 500),
-    featuredAboutImage: (sanitizeSafeUrl(settings.featuredAboutImage) || '').slice(0, 500),
+    featuredHeroImage: sanitizeSafeImageUrl(settings.featuredHeroImage, 180_000) || '',
+    featuredAboutImage: sanitizeSafeImageUrl(settings.featuredAboutImage, 180_000) || '',
     principalName: String(settings.principalName || '').trim().slice(0, 120),
     principalTitle: String(settings.principalTitle || '').trim().slice(0, 120),
     principalMessageEn: String(settings.principalMessageEn || '').trim().slice(0, 2000),
@@ -428,7 +429,7 @@ export async function saveWebsiteSectionsBatch(
         bodyEn: sec.bodyEn !== undefined ? String(sec.bodyEn).trim().slice(0, 4000) : undefined,
         bodyBn: sec.bodyBn !== undefined ? String(sec.bodyBn).trim().slice(0, 4000) : undefined,
         bodyAr: sec.bodyAr !== undefined ? String(sec.bodyAr).trim().slice(0, 4000) : undefined,
-        imageUrl: sec.imageUrl ? (sanitizeSafeUrl(sec.imageUrl) || '').slice(0, 500) || undefined : undefined,
+        imageUrl: sec.imageUrl ? sanitizeSafeImageUrl(sec.imageUrl, 180_000) || undefined : undefined,
         ctaLabelEn: sec.ctaLabelEn !== undefined ? String(sec.ctaLabelEn).trim().slice(0, 80) : undefined,
         ctaLabelBn: sec.ctaLabelBn !== undefined ? String(sec.ctaLabelBn).trim().slice(0, 80) : undefined,
         ctaLabelAr: sec.ctaLabelAr !== undefined ? String(sec.ctaLabelAr).trim().slice(0, 80) : undefined,
@@ -533,7 +534,7 @@ export async function saveWebsitePage(
     contentEn: page.contentEn || '',
     contentBn: page.contentBn || '',
     contentAr: page.contentAr || '',
-    featuredImage: sanitizeSafeUrl(page.featuredImage) || undefined,
+    featuredImage: sanitizeSafeImageUrl(page.featuredImage, 180_000) || undefined,
     seoTitle: page.seoTitle?.trim() || undefined,
     seoDescription: page.seoDescription?.trim() || undefined,
     status: page.status,
@@ -681,7 +682,7 @@ export async function saveWebsiteNews(
     bodyEn: news.bodyEn || '',
     bodyBn: news.bodyBn || '',
     bodyAr: news.bodyAr || '',
-    imageUrl: sanitizeSafeUrl(news.imageUrl) || undefined,
+    imageUrl: sanitizeSafeImageUrl(news.imageUrl, 180_000) || undefined,
     publishDate: news.publishDate,
     scheduledAt: news.scheduledAt?.trim() || undefined,
     status: news.status,
@@ -755,7 +756,7 @@ export async function saveWebsiteEvent(
     descriptionAr: event.descriptionAr || '',
     eventDate: event.eventDate,
     venue: event.venue.trim(),
-    imageUrl: sanitizeSafeUrl(event.imageUrl) || undefined,
+    imageUrl: sanitizeSafeImageUrl(event.imageUrl, 180_000) || undefined,
     status: event.status,
     authorUid: actorUser.uid,
     createdAt: serverTimestamp(),
@@ -810,9 +811,9 @@ export async function saveWebsiteGalleryItem(
   item: Omit<WebsiteGalleryItem, 'id' | 'tenantId' | 'createdAt' | 'updatedAt'> & {id?: string},
   actorUser: FirebaseUser,
 ): Promise<void> {
-  const safeUrl = sanitizeSafeUrl(item.imageUrl);
+  const safeUrl = sanitizeSafeImageUrl(item.imageUrl, 180_000);
   if (!safeUrl) {
-    throw new Error('Gallery item requires a valid HTTPS or curated image URL.');
+    throw new Error('গ্যালারির জন্য সঠিক ছবি আপলোড করুন অথবা https:// লিংক দিন।');
   }
   const id = item.id || makeCmsId('gal');
   const clean = stripUndefined({
@@ -907,15 +908,26 @@ export async function uploadTenantMediaFile(params: {
   const fileType: 'image' | 'pdf' = file.type === 'application/pdf' ? 'pdf' : 'image';
 
   let downloadUrl = '';
+  let usedStoragePath: string | undefined = storagePath;
+  let finalSize = Math.round(file.size);
+  let finalMime = file.type;
   try {
     const storageRef = ref(storage, storagePath);
     const snap = await uploadBytes(storageRef, file, {contentType: file.type});
     downloadUrl = await getDownloadURL(snap.ref);
   } catch (storageError) {
-    const msg = storageError instanceof Error ? storageError.message : String(storageError);
-    throw new Error(
-      `Cloud Storage upload failed (${msg}). Ensure Firebase Storage is enabled and bucket rules allow authenticated uploads under tenants/${tenantId}/media/. You can also register an external HTTPS media URL below.`,
-    );
+    if (fileType === 'image') {
+      const compressed = await compressImageToDataUrl(file, 'gallery');
+      downloadUrl = compressed.dataUrl;
+      usedStoragePath = undefined;
+      finalSize = compressed.approxBytes;
+      finalMime = compressed.mimeType;
+    } else {
+      const msg = storageError instanceof Error ? storageError.message : String(storageError);
+      throw new Error(
+        `PDF আপলোড করা যায়নি (${msg})। অনুগ্রহ করে PDF-এর https:// লিংক নিচে যুক্ত করুন।`,
+      );
+    }
   }
 
   const record: WebsiteMediaItem = stripUndefined({
@@ -923,10 +935,10 @@ export async function uploadTenantMediaFile(params: {
     tenantId,
     fileName: file.name.slice(0, 180),
     fileType,
-    mimeType: file.type,
-    sizeBytes: Math.round(file.size),
+    mimeType: finalMime,
+    sizeBytes: finalSize,
     url: downloadUrl,
-    storagePath,
+    storagePath: usedStoragePath,
     altText: altText?.trim() || undefined,
     accessScope,
     uploadedBy: actorUser.uid,
@@ -958,9 +970,12 @@ export async function registerExternalMediaItem(params: {
   altText?: string;
   actorUser: FirebaseUser;
 }): Promise<WebsiteMediaItem> {
-  const safeUrl = sanitizeSafeUrl(params.url);
+  const safeUrl =
+    params.fileType === 'image'
+      ? sanitizeSafeImageUrl(params.url, 180_000)
+      : sanitizeSafeUrl(params.url);
   if (!safeUrl) {
-    throw new Error('Only HTTPS URLs or bundled curated asset paths are permitted.');
+    throw new Error('সঠিক https:// URL দিন অথবা সরাসরি ছবি আপলোড করুন।');
   }
   const id = makeCmsId('media');
   const record: WebsiteMediaItem = stripUndefined({

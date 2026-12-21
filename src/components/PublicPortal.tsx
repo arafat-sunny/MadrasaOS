@@ -22,7 +22,8 @@ import {
 import {useI18n} from '../i18n/I18nContext.tsx';
 import {authFetch} from '../lib/firebase.ts';
 import {parseJsonOrUnavailable, validateSlugLocally} from '../lib/apiClient.ts';
-import {sanitizeSafeUrl} from '../lib/rbac.ts';
+import {sanitizeSafeImageUrl} from '../lib/rbac.ts';
+import {ImageUploadField} from './ImageUploadField.tsx';
 import {
   fetchCmsPosts,
   fetchDepartments,
@@ -369,12 +370,12 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
       onNotify('error', 'Please verify your email address before creating a madrasa tenant.');
       return;
     }
-    if (!nameEn.trim() || !nameBn.trim() || !nameAr.trim() || slug.trim().length < 3) {
-      onNotify('error', 'Please complete all required madrasa names and a valid portal slug.');
+    if (!nameBn.trim() || slug.trim().length < 3) {
+      onNotify('error', 'মাদ্রাসার বাংলা নাম এবং সঠিক পোর্টাল স্লাগ দেওয়া আবশ্যক।');
       return;
     }
-    if (logoUrl.trim() && !sanitizeSafeUrl(logoUrl)) {
-      onNotify('error', 'Logo URL must start with https:// (or leave blank for default crest).');
+    if (logoUrl.trim() && !sanitizeSafeImageUrl(logoUrl, 60_000)) {
+      onNotify('error', 'সঠিক লোগো আপলোড করুন অথবা https:// লিংক দিন।');
       return;
     }
 
@@ -421,11 +422,13 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
         return;
       }
 
+      const effectiveNameEn = nameEn.trim() || nameBn.trim();
+      const effectiveNameAr = nameAr.trim() || nameBn.trim();
       const created = await provisionMadrasaTenant({
         fbUser,
-        nameEn,
-        nameBn,
-        nameAr,
+        nameEn: effectiveNameEn,
+        nameBn: nameBn.trim(),
+        nameAr: effectiveNameAr,
         slug: validatedSlug,
         institutionType,
         district: district || 'Dhaka',
@@ -944,21 +947,6 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      {t('madrasaNameEn')} *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      minLength={2}
-                      maxLength={160}
-                      value={nameEn}
-                      onChange={(e) => handleAutoSlug(e.target.value)}
-                      placeholder="Jamia Arabia Darul Ulum"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-800 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
                       {t('madrasaNameBn')} *
                     </label>
                     <input
@@ -974,13 +962,24 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      {t('madrasaNameAr')} *
+                      {t('madrasaNameEn')} (ঐচ্ছিক)
                     </label>
                     <input
                       type="text"
-                      required
+                      maxLength={160}
+                      value={nameEn}
+                      onChange={(e) => handleAutoSlug(e.target.value)}
+                      placeholder="Jamia Arabia Darul Ulum"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-800 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      {t('madrasaNameAr')} (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="text"
                       dir="rtl"
-                      minLength={2}
                       maxLength={160}
                       value={nameAr}
                       onChange={(e) => setNameAr(e.target.value)}
@@ -1126,19 +1125,17 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-800 focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      {t('logoUrlLabel')}
-                    </label>
-                    <input
-                      type="url"
+                  <div className="md:col-span-2">
+                    <ImageUploadField
+                      label="প্রতিষ্ঠানের লোগো"
                       value={logoUrl}
-                      onChange={(e) => setLogoUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-800 focus:outline-none"
+                      onChange={setLogoUrl}
+                      preset="logo"
+                      helpText="JPG, PNG বা WebP সরাসরি আপলোড করুন অথবা https:// লিংক দিন।"
+                      onNotify={onNotify}
                     />
                   </div>
-                  <div>
+                  <div className="md:col-span-2">
                     <label className="block text-xs font-medium text-slate-700 mb-1">
                       {t('customDomainLabel')}
                     </label>

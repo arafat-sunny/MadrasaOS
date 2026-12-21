@@ -23,7 +23,7 @@ import {
   issueDocumentWithQr,
   revokeIssuedDocument,
 } from '../../services/stage7Service.ts';
-import {sanitizeSafeUrl} from '../../lib/rbac.ts';
+import {sanitizeSafeImageUrl} from '../../lib/rbac.ts';
 
 interface Props {
   tenant: Tenant;
@@ -185,7 +185,7 @@ export const DocumentGeneratorManager: React.FC<Props> = ({
           jamatOrDesignation: `${teacher.designation} • ${teacher.departmentName}`,
           sessionLabel,
           remarks,
-          photoUrl: sanitizeSafeUrl(teacher.photoUrl) || undefined,
+          photoUrl: sanitizeSafeImageUrl(teacher.photoUrl, 60_000) || undefined,
           issueDate,
         });
         setPreviewDoc(created);
@@ -207,7 +207,7 @@ export const DocumentGeneratorManager: React.FC<Props> = ({
           examDate: docType === 'admit_card' ? examDate : undefined,
           resultSummary: docType === 'faregeen_certificate' || docType === 'testimonial' ? resultSummary : undefined,
           remarks,
-          photoUrl: sanitizeSafeUrl(student.photoUrl) || undefined,
+          photoUrl: sanitizeSafeImageUrl(student.photoUrl, 60_000) || undefined,
           issueDate,
         });
         setPreviewDoc(created);
@@ -240,12 +240,12 @@ export const DocumentGeneratorManager: React.FC<Props> = ({
     }
   };
 
-  const madrasaLogo = sanitizeSafeUrl(tenant.logoUrl);
+  const madrasaLogo = sanitizeSafeImageUrl(tenant.logoUrl, 60_000);
 
   const renderPrintableDocument = (docItem: IssuedDocument) => {
     const dMeta = DOC_TYPE_META[docItem.docType];
     const verifyUrl = getVerifyUrl(tenant.slug, docItem.verificationCode);
-    const photo = sanitizeSafeUrl(docItem.photoUrl);
+    const photo = sanitizeSafeImageUrl(docItem.photoUrl, 60_000);
 
     if (docItem.docType === 'student_id' || docItem.docType === 'teacher_id') {
       return (

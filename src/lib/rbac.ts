@@ -384,6 +384,55 @@ export function sanitizeSafeUrl(raw: string | undefined | null): string | null {
   }
 }
 
+const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+export const MAX_IMAGE_DATA_URL_LENGTH = 180_000;
+
+export function normalizeImageUrl(raw: string | undefined | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  // Convert common Google Drive sharing links to direct image view URLs
+  const driveFileMatch = trimmed.match(/^https:\/\/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (driveFileMatch?.[1]) {
+    return `https://drive.google.com/uc?export=view&id=${driveFileMatch[1]}`;
+  }
+  const driveOpenMatch = trimmed.match(/^https:\/\/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/);
+  if (driveOpenMatch?.[1]) {
+    return `https://drive.google.com/uc?export=view&id=${driveOpenMatch[1]}`;
+  }
+  return trimmed;
+}
+
+export function sanitizeSafeImageUrl(
+  raw: string | undefined | null,
+  maxLength: number = MAX_IMAGE_DATA_URL_LENGTH,
+): string | null {
+  if (!raw) return null;
+  const normalized = normalizeImageUrl(raw);
+  if (!normalized || normalized.length > maxLength) return null;
+  if (SAFE_IMAGE_DATA_URL_RE.test(normalized)) {
+    return normalized;
+  }
+  if (
+    (normalized.startsWith('/src/assets/') ||
+      normalized.startsWith('/assets/') ||
+      /^\/[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp|svg)$/i.test(normalized) ||
+      normalized === '/icon.svg') &&
+    !normalized.startsWith('//')
+  ) {
+    return normalized;
+  }
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseMadrasaHostContext(params: {
   hostHeader?: string;
   pathname?: string;

@@ -25,7 +25,7 @@ import {
   sanitizeIdToken,
 } from '../lib/erpMath.ts';
 import {parseJsonOrUnavailable} from '../lib/apiClient.ts';
-import {sanitizeSafeUrl} from '../lib/rbac.ts';
+import {sanitizeSafeImageUrl} from '../lib/rbac.ts';
 import {logTenantAudit} from './firestoreService.ts';
 import type {
   AcademicCalendarEvent,
@@ -784,22 +784,49 @@ export function generateNextStudentCode(existingStudents: Student[]): string {
   return `STU-${year}-${next}`;
 }
 
+function clampOptStr(value: string | undefined, maxLen: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, maxLen) : undefined;
+}
+
 export async function createFullStudent(
   tenantId: string,
   input: Omit<Student, 'id' | 'tenantId' | 'createdAt' | 'updatedAt'>,
   actorUser?: FirebaseUser,
 ): Promise<Student> {
+  const admissionNo = input.admissionNo.trim().slice(0, 40);
+  const nameBn = clampOptStr(input.nameBn, 120);
+  const fullName = (input.fullName.trim() || nameBn || '').slice(0, 120);
+  const guardianName = input.guardianName.trim().slice(0, 120);
+  const departmentName = (input.departmentName.trim() || 'Kitab Division').slice(0, 120);
+  const jamatName = (input.jamatName.trim() || 'Mizan').slice(0, 120);
+
+  if (admissionNo.length < 1) {
+    throw new Error('ভর্তি / ছাত্র কোড দেওয়া আবশ্যক।');
+  }
+  if (fullName.length < 2) {
+    throw new Error('ছাত্রের নাম কমপক্ষে ২ অক্ষরের হতে হবে।');
+  }
+  if (guardianName.length < 2) {
+    throw new Error('অভিভাবকের নাম কমপক্ষে ২ অক্ষরের হতে হবে।');
+  }
+
+  const safePhoto = sanitizeSafeImageUrl(input.photoUrl, 60_000);
+  if (input.photoUrl?.trim() && !safePhoto) {
+    throw new Error('ছবির লিংকটি সঠিক নয় বা আকার অনেক বড়। সরাসরি ছবি আপলোড করুন।');
+  }
+
   const id = makeId('stu');
-  const safePhoto = sanitizeSafeUrl(input.photoUrl);
   const initialHistory: StudentAcademicHistoryEntry[] = input.academicHistory?.length
     ? input.academicHistory
     : [
         {
-          academicYear: input.academicYearName || String(new Date().getFullYear()),
-          jamatName: input.jamatName,
-          ...(input.sectionName ? {sectionName: input.sectionName} : {}),
+          academicYear: (input.academicYearName || String(new Date().getFullYear())).slice(0, 80),
+          jamatName,
+          ...(input.sectionName?.trim() ? {sectionName: input.sectionName.trim().slice(0, 80)} : {}),
           action: 'admitted',
-          date: input.admissionDate || new Date().toISOString().split('T')[0],
+          date: (input.admissionDate || new Date().toISOString().split('T')[0]).slice(0, 30),
           notes: 'Initial admission record',
         },
       ];
@@ -807,36 +834,36 @@ export async function createFullStudent(
   const payload = stripUndefined({
     id,
     tenantId,
-    studentCode: input.studentCode || undefined,
-    admissionNo: input.admissionNo.trim(),
-    fullName: input.fullName.trim(),
-    nameBn: input.nameBn?.trim() || undefined,
-    nameAr: input.nameAr?.trim() || undefined,
-    fatherName: input.fatherName?.trim() || undefined,
-    motherName: input.motherName?.trim() || undefined,
-    guardianName: input.guardianName.trim(),
-    guardianRelation: input.guardianRelation?.trim() || undefined,
-    guardianPhone: input.guardianPhone?.trim() || undefined,
-    dateOfBirth: input.dateOfBirth || undefined,
+    studentCode: clampOptStr(input.studentCode, 40),
+    admissionNo,
+    fullName,
+    nameBn: clampOptStr(input.nameBn, 120),
+    nameAr: clampOptStr(input.nameAr, 120),
+    fatherName: clampOptStr(input.fatherName, 120),
+    motherName: clampOptStr(input.motherName, 120),
+    guardianName,
+    guardianRelation: clampOptStr(input.guardianRelation, 60),
+    guardianPhone: clampOptStr(input.guardianPhone, 30),
+    dateOfBirth: clampOptStr(input.dateOfBirth, 30),
     gender: input.gender || undefined,
-    presentAddress: input.presentAddress?.trim() || undefined,
-    permanentAddress: input.permanentAddress?.trim() || undefined,
-    contactNumber: input.contactNumber?.trim() || undefined,
-    emergencyContact: input.emergencyContact?.trim() || undefined,
-    previousInstitution: input.previousInstitution?.trim() || undefined,
-    admissionDate: input.admissionDate || undefined,
-    academicYearId: input.academicYearId || undefined,
-    academicYearName: input.academicYearName || undefined,
-    departmentId: input.departmentId || undefined,
-    departmentName: input.departmentName.trim(),
-    classId: input.classId || undefined,
-    jamatName: input.jamatName.trim(),
-    sectionId: input.sectionId || undefined,
-    sectionName: input.sectionName?.trim() || undefined,
+    presentAddress: clampOptStr(input.presentAddress, 300),
+    permanentAddress: clampOptStr(input.permanentAddress, 300),
+    contactNumber: clampOptStr(input.contactNumber, 30),
+    emergencyContact: clampOptStr(input.emergencyContact, 30),
+    previousInstitution: clampOptStr(input.previousInstitution, 160),
+    admissionDate: clampOptStr(input.admissionDate, 30),
+    academicYearId: clampOptStr(input.academicYearId, 128),
+    academicYearName: clampOptStr(input.academicYearName, 80),
+    departmentId: clampOptStr(input.departmentId, 128),
+    departmentName,
+    classId: clampOptStr(input.classId, 128),
+    jamatName,
+    sectionId: clampOptStr(input.sectionId, 128),
+    sectionName: clampOptStr(input.sectionName, 80),
     residentialType: input.residentialType,
     photoUrl: safePhoto || undefined,
     documents: input.documents?.length ? input.documents.slice(0, 20) : undefined,
-    remarks: input.remarks?.trim() || undefined,
+    remarks: clampOptStr(input.remarks, 1000),
     academicHistory: initialHistory.slice(-25),
     status: input.status,
     createdAt: serverTimestamp(),
@@ -867,13 +894,65 @@ export async function updateStudentProfile(
   updates: Partial<Omit<Student, 'id' | 'tenantId' | 'createdAt' | 'updatedAt'>>,
   actorUser?: FirebaseUser,
 ): Promise<void> {
+  const stringLimits: Record<string, number> = {
+    studentCode: 40,
+    admissionNo: 40,
+    fullName: 120,
+    nameBn: 120,
+    nameAr: 120,
+    fatherName: 120,
+    motherName: 120,
+    guardianName: 120,
+    guardianRelation: 60,
+    guardianPhone: 30,
+    dateOfBirth: 30,
+    presentAddress: 300,
+    permanentAddress: 300,
+    contactNumber: 30,
+    emergencyContact: 30,
+    previousInstitution: 160,
+    admissionDate: 30,
+    academicYearId: 128,
+    academicYearName: 80,
+    departmentId: 128,
+    departmentName: 120,
+    classId: 128,
+    jamatName: 120,
+    sectionId: 128,
+    sectionName: 80,
+    remarks: 1000,
+  };
   const patch: Record<string, unknown> = {...updates, updatedAt: serverTimestamp()};
+  for (const [key, maxLen] of Object.entries(stringLimits)) {
+    if (key in patch) {
+      const val = patch[key];
+      if (typeof val === 'string') {
+        const trimmed = val.trim().slice(0, maxLen);
+        if (['admissionNo', 'fullName', 'guardianName', 'departmentName', 'jamatName'].includes(key)) {
+          const minLen = key === 'admissionNo' || key === 'departmentName' || key === 'jamatName' ? 1 : 2;
+          if (trimmed.length < minLen) {
+            throw new Error(`Field "${key}" must be at least ${minLen} character(s).`);
+          }
+          patch[key] = trimmed;
+        } else if (trimmed) {
+          patch[key] = trimmed;
+        } else {
+          delete patch[key];
+        }
+      } else if (val === undefined) {
+        delete patch[key];
+      }
+    }
+  }
   if ('photoUrl' in patch) {
-    const safe = sanitizeSafeUrl(patch.photoUrl as string | undefined);
+    const rawPhoto = patch.photoUrl as string | undefined;
+    const safe = sanitizeSafeImageUrl(rawPhoto, 60_000);
     if (safe) {
       patch.photoUrl = safe;
+    } else if (rawPhoto && rawPhoto.trim()) {
+      throw new Error('ছবির লিংকটি সঠিক নয় বা আকার অনেক বড়। সরাসরি ছবি আপলোড করুন।');
     } else {
-      delete patch.photoUrl;
+      patch.photoUrl = '';
     }
   }
   if (Array.isArray(patch.academicHistory)) {
@@ -979,7 +1058,7 @@ export async function createFullTeacher(
   actorUser?: FirebaseUser,
 ): Promise<Teacher> {
   const id = makeId('tch');
-  const safePhoto = sanitizeSafeUrl(input.photoUrl);
+  const safePhoto = sanitizeSafeImageUrl(input.photoUrl, 60_000);
   const payload = stripUndefined({
     id,
     tenantId,
@@ -1027,9 +1106,14 @@ export async function updateTeacherProfile(
 ): Promise<void> {
   const patch: Record<string, unknown> = {...updates, updatedAt: serverTimestamp()};
   if ('photoUrl' in patch) {
-    const safe = sanitizeSafeUrl(patch.photoUrl as string | undefined);
+    const rawPhoto = patch.photoUrl as string | undefined;
+    const safe = sanitizeSafeImageUrl(rawPhoto, 60_000);
     if (safe) patch.photoUrl = safe;
-    else delete patch.photoUrl;
+    else if (rawPhoto && rawPhoto.trim()) {
+      throw new Error('ছবির লিংকটি সঠিক নয় বা আকার অনেক বড়।');
+    } else {
+      patch.photoUrl = '';
+    }
   }
   try {
     await updateDoc(doc(db, 'tenants', tenantId, 'teachers', teacherId), stripUndefined(patch));

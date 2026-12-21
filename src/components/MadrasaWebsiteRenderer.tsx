@@ -25,7 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import {sanitizeSafeUrl} from '../lib/rbac.ts';
+import {sanitizeSafeImageUrl, sanitizeSafeUrl} from '../lib/rbac.ts';
 import {getLocalizedText, MADRASA_CURATED_IMAGES} from '../lib/websiteTemplates.ts';
 import {
   defaultPaymentGatewayConfig,
@@ -92,7 +92,10 @@ function SafeImage({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const safeSrc = sanitizeSafeUrl(src) || MADRASA_CURATED_IMAGES[0].url;
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+  const safeSrc = sanitizeSafeImageUrl(src) || MADRASA_CURATED_IMAGES[0].url;
   if (failed) {
     return (
       <div
@@ -156,8 +159,14 @@ export function MadrasaWebsiteRenderer({
     if (previewLocale && enabledLanguages.includes(previewLocale)) return previewLocale;
     return enabledLanguages.includes(settings.defaultLanguage)
       ? settings.defaultLanguage
-      : enabledLanguages[0];
+      : enabledLanguages[0] || 'bn';
   });
+
+  useEffect(() => {
+    if (previewLocale && enabledLanguages.includes(previewLocale)) {
+      setSiteLocale(previewLocale);
+    }
+  }, [previewLocale, settings.defaultLanguage]);
 
   // Public Online Donation state
   const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfig>(() =>
@@ -594,7 +603,7 @@ export function MadrasaWebsiteRenderer({
 
     switch (section.sectionType) {
       case 'hero': {
-        const heroImg = section.imageUrl || settings.featuredHeroImage;
+        const heroImg = settings.featuredHeroImage || section.imageUrl;
         if (settings.templateId === 'traditional_islamic') {
           return (
             <section
@@ -753,7 +762,7 @@ export function MadrasaWebsiteRenderer({
       }
 
       case 'about': {
-        const aboutImg = section.imageUrl || settings.featuredAboutImage;
+        const aboutImg = settings.featuredAboutImage || section.imageUrl;
         return (
           <section key={section.id} className="py-12 md:py-16">
             <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 md:grid-cols-12 md:px-6">

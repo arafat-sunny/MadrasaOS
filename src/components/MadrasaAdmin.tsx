@@ -42,7 +42,7 @@ import {
   RBAC_DEFAULT_PERMISSIONS,
   RBAC_MODULES,
   ROLE_CATEGORY_LABELS,
-  sanitizeSafeUrl,
+  sanitizeSafeImageUrl,
 } from '../lib/rbac.ts';
 import {
   addTenantMember,
@@ -66,6 +66,7 @@ import {
   updateMadrasaProfile,
   updateTenantMemberRole,
 } from '../services/firestoreService.ts';
+import {ImageUploadField} from './ImageUploadField.tsx';
 import {
   fetchAcademicCalendar,
   fetchAcademicSections,
@@ -746,8 +747,8 @@ export const MadrasaAdmin: React.FC<MadrasaAdminProps> = ({
   // Action handlers
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (profLogoUrl.trim() && !sanitizeSafeUrl(profLogoUrl)) {
-      onNotify('error', 'Logo URL must start with https:// or be empty.');
+    if (profLogoUrl.trim() && !sanitizeSafeImageUrl(profLogoUrl, 60_000)) {
+      onNotify('error', 'সঠিক লোগো আপলোড করুন অথবা https:// লিংক দিন।');
       return;
     }
     try {
@@ -1273,16 +1274,15 @@ export const MadrasaAdmin: React.FC<MadrasaAdminProps> = ({
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        {t('logoUrlLabel')}
-                      </label>
-                      <input
-                        type="url"
+                    <div className="sm:col-span-2">
+                      <ImageUploadField
+                        label="প্রতিষ্ঠানের লোগো"
                         value={profLogoUrl}
-                        onChange={(e) => setProfLogoUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        onChange={setProfLogoUrl}
+                        preset="logo"
+                        tenantId={activeTenant.id}
+                        helpText="JPG, PNG বা WebP সরাসরি আপলোড করুন অথবা https:// লিংক দিন।"
+                        onNotify={onNotify}
                       />
                     </div>
                     <div>
