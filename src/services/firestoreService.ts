@@ -47,6 +47,10 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${rand}`;
 }
 
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
+}
+
 export async function syncUserProfile(
   fbUser: FirebaseUser,
   preferredLocale?: Locale,
@@ -131,10 +135,13 @@ export async function updateUserPreferences(
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
-    await updateDoc(doc(db, 'users', uid), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(
+      doc(db, 'users', uid),
+      stripUndefined({
+        ...updates,
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -449,8 +456,9 @@ export async function updateTenantAdminFields(
   actorUser?: FirebaseUser,
 ): Promise<void> {
   try {
+    const cleanUpdates = stripUndefined({...updates});
     await updateDoc(doc(db, 'tenants', tenantId), {
-      ...updates,
+      ...cleanUpdates,
       updatedAt: serverTimestamp(),
     });
     if (actorUser) {
@@ -460,7 +468,7 @@ export async function updateTenantAdminFields(
         'PLATFORM_TENANT_UPDATED',
         'tenant',
         tenantId,
-        `Platform Super Admin updated tenant fields: ${Object.keys(updates).join(', ')}`,
+        `Platform Super Admin updated tenant fields: ${Object.keys(cleanUpdates).join(', ')}`,
       );
     }
   } catch (error) {
@@ -658,10 +666,13 @@ export async function saveTenantSettings(
   >,
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'tenant_settings', tenantId), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(
+      doc(db, 'tenant_settings', tenantId),
+      stripUndefined({
+        ...updates,
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `tenant_settings/${tenantId}`);
   }
@@ -857,10 +868,13 @@ export async function updateCustomRole(
   actorUser: FirebaseUser,
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'tenants', tenantId, 'roles', roleId), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(
+      doc(db, 'tenants', tenantId, 'roles', roleId),
+      stripUndefined({
+        ...updates,
+        updatedAt: serverTimestamp(),
+      }),
+    );
     await logTenantAudit(
       tenantId,
       actorUser,
@@ -910,13 +924,16 @@ export async function createDepartment(
 ): Promise<void> {
   const id = makeId('dept');
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'departments', id), {
-      id,
-      tenantId,
-      ...input,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'tenants', tenantId, 'departments', id),
+      stripUndefined({
+        id,
+        tenantId,
+        ...input,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `tenants/${tenantId}/departments/${id}`);
   }
@@ -938,13 +955,17 @@ export async function createJamatClass(
 ): Promise<void> {
   const id = makeId('cls');
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'classes', id), {
-      id,
-      tenantId,
-      ...input,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'tenants', tenantId, 'classes', id),
+      stripUndefined({
+        id,
+        tenantId,
+        ...input,
+        capacity: Math.max(1, Math.min(5000, Math.round(Number(input.capacity) || 45))),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `tenants/${tenantId}/classes/${id}`);
   }
@@ -969,13 +990,16 @@ export async function createStudent(
 ): Promise<void> {
   const id = makeId('stu');
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'students', id), {
-      id,
-      tenantId,
-      ...input,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'tenants', tenantId, 'students', id),
+      stripUndefined({
+        id,
+        tenantId,
+        ...input,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
     if (actorUser) {
       await logTenantAudit(
         tenantId,
@@ -1031,13 +1055,16 @@ export async function createTeacher(
 ): Promise<void> {
   const id = makeId('tch');
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'teachers', id), {
-      id,
-      tenantId,
-      ...input,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'tenants', tenantId, 'teachers', id),
+      stripUndefined({
+        id,
+        tenantId,
+        ...input,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `tenants/${tenantId}/teachers/${id}`);
   }
@@ -1069,13 +1096,16 @@ export async function createAttendance(
 ): Promise<void> {
   const id = makeId('att');
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'attendance', id), {
-      id,
-      tenantId,
-      ...input,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'tenants', tenantId, 'attendance', id),
+      stripUndefined({
+        id,
+        tenantId,
+        ...input,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `tenants/${tenantId}/attendance/${id}`);
   }
@@ -1099,13 +1129,16 @@ export async function createExam(
 ): Promise<void> {
   const id = makeId('exm');
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'exams', id), {
-      id,
-      tenantId,
-      ...input,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'tenants', tenantId, 'exams', id),
+      stripUndefined({
+        id,
+        tenantId,
+        ...input,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `tenants/${tenantId}/exams/${id}`);
   }
@@ -1130,14 +1163,17 @@ export async function createFinance(
 ): Promise<void> {
   const id = makeId('fin');
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'finance', id), {
-      id,
-      tenantId,
-      approvalStatus: 'pending',
-      ...input,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'tenants', tenantId, 'finance', id),
+      stripUndefined({
+        id,
+        tenantId,
+        approvalStatus: 'pending',
+        ...input,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
     if (actorUser) {
       await logTenantAudit(
         tenantId,
@@ -1225,13 +1261,16 @@ export async function createCmsPost(
 ): Promise<void> {
   const id = makeId('cms');
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'cms_posts', id), {
-      id,
-      tenantId,
-      ...input,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'tenants', tenantId, 'cms_posts', id),
+      stripUndefined({
+        id,
+        tenantId,
+        ...input,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `tenants/${tenantId}/cms_posts/${id}`);
   }
@@ -1278,13 +1317,16 @@ export async function submitPublicInquiry(
 ): Promise<void> {
   const id = makeId('inq');
   try {
-    await setDoc(doc(db, 'tenants', tenantId, 'inquiries', id), {
-      id,
-      tenantId,
-      ...input,
-      status: 'new',
-      createdAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'tenants', tenantId, 'inquiries', id),
+      stripUndefined({
+        id,
+        tenantId,
+        ...input,
+        status: 'new',
+        createdAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `tenants/${tenantId}/inquiries/${id}`);
   }

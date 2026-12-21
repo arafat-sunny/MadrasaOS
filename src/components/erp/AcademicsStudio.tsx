@@ -692,27 +692,28 @@ export const AcademicsStudio: React.FC<AcademicsStudioProps> = ({
                   if (!dId || !clsNameEn.trim()) return;
                   const tObj = teachers.find((tc) => tc.id === clsTeacherId);
                   runAction(async () => {
+                    const teacherFields = tObj
+                      ? {classTeacherId: tObj.id, classTeacherName: tObj.fullName}
+                      : {};
                     if (clsEditingId) {
                       await updateJamatClass(tenantId, clsEditingId, {
                         departmentId: dId,
-                        nameEn: clsNameEn,
-                        nameBn: clsNameBn || clsNameEn,
-                        nameAr: clsNameAr || clsNameEn,
+                        nameEn: clsNameEn.trim(),
+                        nameBn: (clsNameBn || clsNameEn).trim(),
+                        nameAr: (clsNameAr || clsNameEn).trim(),
                         capacity: Number(clsCapacity) || 45,
-                        classTeacherId: tObj?.id,
-                        classTeacherName: tObj?.fullName,
+                        ...teacherFields,
                       });
                     } else {
                       await createJamatClass(tenantId, {
                         departmentId: dId,
-                        nameEn: clsNameEn,
-                        nameBn: clsNameBn || clsNameEn,
-                        nameAr: clsNameAr || clsNameEn,
+                        nameEn: clsNameEn.trim(),
+                        nameBn: (clsNameBn || clsNameEn).trim(),
+                        nameAr: (clsNameAr || clsNameEn).trim(),
                         capacity: Number(clsCapacity) || 45,
                         isActive: true,
                         sortOrder: sortedClasses.length + 1,
-                        classTeacherId: tObj?.id,
-                        classTeacherName: tObj?.fullName,
+                        ...teacherFields,
                       });
                     }
                     setClsEditingId(null);
